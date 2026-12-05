@@ -20,6 +20,7 @@
 # include <sstream>
 #endif
 #include <string>
+#include <vector>
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
@@ -313,16 +314,36 @@ void	yaya::ws_replace(yaya::string_t &str, const wchar_t *before, const wchar_t 
 		return;
 	}
 
-	for(size_t rp_pos = 0; ; rp_pos += sz_aft) {
-		rp_pos = str.find(before, rp_pos);
-		if (rp_pos == yaya::string_t::npos)
+	// 一致しないときは何も確保せずに返す（#define の置換などはほとんどがこれ）
+	size_t first = str.find(before, 0, sz_bef);
+	if ( first == yaya::string_t::npos ) {
+		return;
+	}
+
+	// 一致を左から重ならないように探して位置を集め、新しい文字列に一度に組み立てる
+	// （その場で replace すると置換のたびに後ろ全体を詰め直すので、一致の多い長い文字列で2乗の時間がかかる。
+	//   置換した直後から探し直すのは、元の文字列の一致の直後から探すのと同じなので、結果は変わらない）
+	std::vector<size_t> found;
+	for(size_t pos = first; pos != yaya::string_t::npos; pos = str.find(before, pos + sz_bef, sz_bef)) {
+		found.push_back(pos);
+		if ( count > 0 && static_cast<yaya::int_t>(found.size()) >= count ) {
 			break;
-		str.replace(rp_pos, sz_bef, after);
-		if ( count > 0 ) {
-			count -= 1;
-			if ( count <= 0 ) { break; }
 		}
 	}
+
+	// VC6 の std::basic_string は足りない分しか確保し直さないので、先に長さを求めて確保する
+	yaya::string_t result;
+	result.reserve(str.size() - found.size() * sz_bef + found.size() * sz_aft);
+
+	size_t last = 0;
+	for(size_t i = 0; i < found.size(); ++i) {
+		result.append(str, last, found[i] - last);
+		result.append(after, sz_aft);
+		last = found[i] + sz_bef;
+	}
+	result.append(str, last, yaya::string_t::npos);
+
+	str.swap(result);
 }
 
 /* -----------------------------------------------------------------------

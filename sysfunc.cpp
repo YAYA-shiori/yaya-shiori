@@ -450,7 +450,7 @@ CSystemFunctionInit sysfuncinit;
  * -----------------------------------------------------------------------
  */
 CSystemFunction::CSystemFunction(CAyaVM &vmr)
-	: vm(vmr), re_str(F_TAG_ARRAY, 0/*dmy*/), re_pos(F_TAG_ARRAY, 0/*dmy*/), re_len(F_TAG_ARRAY, 0/*dmy*/)
+	: vm(vmr)
 {
 	lasterror   = 0;
 	lso         = -1;
@@ -5259,10 +5259,7 @@ CValue	CSystemFunction::RE_GREP(CSF_FUNCPARAM &p)
 		while ( regex.Match(arg0.c_str(),static_cast<int>(arg0.size()),ctx) ) {
 			match_count++;
 
-			AppendReResultDetail(
-				arg0.substr(ctx.GetStart(0),ctx.GetEnd(0)-ctx.GetStart(0)),
-				ctx.GetStart(0),
-				ctx.GetEnd(0)-ctx.GetStart(0));
+			re_result.Add(ctx.GetStart(0), ctx.GetEnd(0)-ctx.GetStart(0));
 		}
 
 	}
@@ -5277,6 +5274,9 @@ CValue	CSystemFunction::RE_GREP(CSF_FUNCPARAM &p)
 		vm.logger().Error(E_W, 17, L"RE_GREP", p.dicname, p.line);
 		SetError(17);
 	}
+
+	// 例外で止まったときも、それまでの一致は詳細に残す
+	re_result.Commit(arg0);
 
 	return CValue(match_count);
 }
@@ -5408,6 +5408,15 @@ CValue	CSystemFunction::RE_SPLIT(CSF_FUNCPARAM &p)
 	return RE_SPLIT_CORE(p.arg, p.lvar, p.dicname, p.line, L"RE_SPLIT", nums);
 }
 
+// RE_SPLIT_CORE が切り出す arg0.substr(t_pos, start - t_pos) の長さ
+// （start が t_pos より手前なら、substr と同じく残り全部になる）
+static size_t ReSplitPieceLen(const yaya::string_t &s, int t_pos, int start)
+{
+	size_t rest = s.size() - static_cast<size_t>(t_pos);
+	size_t n = static_cast<size_t>(start - t_pos);
+	return n < rest ? n : rest;
+}
+
 /* -----------------------------------------------------------------------
  *  関数名  ：  CSystemFunction::RE_REPLACE
  * -----------------------------------------------------------------------
@@ -5448,21 +5457,63 @@ CValue	CSystemFunction::RE_REPLACE(CSF_FUNCPARAM &p)
 	if (!arg0.size() || !arg1.size())
 		return CValue(arg0);
 
-	// まずsplitする
-	CValue	splits = RE_SPLIT_CORE(p.arg, p.lvar, p.dicname, p.line, L"RE_REPLACE", count);
-	int	num = static_cast<int>(splits.array_size());
-	if (!num || num == 1)
+	// 一致を探して詳細に記録する。進め方と個数の数え方は RE_SPLIT_CORE と同じだが、分割した配列は作らない
+	bool failed = false;
+	try {
+		// GLOBAL：同じCRegexpContextで続けてMatchすると、前回の一致の続きから探す
+		CRegexpW regex; ReCompile(regex, vm, p.lvar, arg1.c_str(), re_option | CRegexpW::GLOBAL);
+		CRegexpContext ctx;
+		size_t n = 1;
+
+		while ( regex.Match(arg0.c_str(),static_cast<int>(arg0.size()),ctx) ) {
+			n += 1;
+
+			re_result.Add(ctx.GetStart(0), ctx.GetEnd(0)-ctx.GetStart(0));
+
+			if ( count != 0 && (n >= count) ) {
+				break;
+			}
+		}
+	}
+	catch(const CRegexpException &e) {
+		int code = RegexErrorCode(e);
+		failed = true;
+		vm.logger().Error(E_W, code, L"RE_REPLACE", p.dicname, p.line);
+		SetError(code);
+	}
+	catch(...) {
+		failed = true;
+		vm.logger().Error(E_W, 17, L"RE_REPLACE", p.dicname, p.line);
+		SetError(17);
+	}
+
+	// 例外で止まったときも、それまでの一致は詳細に残す（置換はしない）
+	re_result.Commit(arg0);
+
+	size_t num = re_result.size();
+	if (failed || num == 0)
 		return CValue(arg0);
 
-	// 置換後文字列の作成
-	yaya::string_t	result;
-	int	i = 0;
+	// 置換後文字列の作成。一致の間の部分と置換文字列を交互につなぐ
+	// VC6 の std::basic_string は足りない分しか確保し直さず、少しずつ足すと2乗の時間がかかるので、先に長さを求めて確保する
+	size_t total = 0;
+	int t_pos = 0;
+	size_t i;
 	for(i = 0; i < num; i++) {
-		if (i) {
-			result += arg2;
-		}
-		result += splits.array()[i].GetValueString();
+		total += ReSplitPieceLen(arg0, t_pos, re_result.pos(i)) + arg2.size();
+		t_pos = re_result.pos(i) + re_result.len(i);
 	}
+	total += arg0.size() - t_pos;
+
+	yaya::string_t	result;
+	result.reserve(total);
+	t_pos = 0;
+	for(i = 0; i < num; i++) {
+		result.append(arg0, t_pos, ReSplitPieceLen(arg0, t_pos, re_result.pos(i)));
+		result += arg2;
+		t_pos = re_result.pos(i) + re_result.len(i);
+	}
+	result.append(arg0, t_pos, yaya::string_t::npos);
 
 	return CValue(result);
 }
@@ -5563,7 +5614,8 @@ CValue	CSystemFunction::RE_REPLACEEX(CSF_FUNCPARAM &p)
 
 		// 最後に置換した部分（置換後の文字列中の位置）を詳細として返す
 		if (replaced > 0) {
-			AppendReResultDetail(str_result.substr(last_start,last_end-last_start),last_start,last_end-last_start);
+			re_result.Add(last_start, last_end-last_start);
+			re_result.Commit(str_result);
 		}
 	}
 	catch(const CRegexpException &e) {
@@ -5584,7 +5636,7 @@ CValue	CSystemFunction::RE_REPLACEEX(CSF_FUNCPARAM &p)
  */
 CValue	CSystemFunction::RE_GETSTR(CSF_FUNCPARAM &p)
 {
-	return re_str;
+	return re_result.Get(CReResult::KIND_STR);
 }
 
 /* -----------------------------------------------------------------------
@@ -5593,16 +5645,16 @@ CValue	CSystemFunction::RE_GETSTR(CSF_FUNCPARAM &p)
  */
 CValue	CSystemFunction::RE_GETPOS(CSF_FUNCPARAM &p)
 {
-	return re_pos;
+	return re_result.Get(CReResult::KIND_POS);
 }
 
 /* -----------------------------------------------------------------------
- *  関数名  ：  CSystemFunction::RE_GETSTR
+ *  関数名  ：  CSystemFunction::RE_GETLEN
  * -----------------------------------------------------------------------
  */
 CValue	CSystemFunction::RE_GETLEN(CSF_FUNCPARAM &p)
 {
-	return re_len;
+	return re_result.Get(CReResult::KIND_LEN);
 }
 
 /* -----------------------------------------------------------------------
@@ -5631,10 +5683,7 @@ CValue	CSystemFunction::RE_SPLIT_CORE(const CValue &arg, CLocalVariable &lvar, c
 			splits.array().emplace_back(arg0.substr(t_pos, ctx.GetStart(0)-t_pos));
 			t_pos = ctx.GetEnd(0);
 
-			AppendReResultDetail(
-				arg0.substr(ctx.GetStart(0),ctx.GetEnd(0)-ctx.GetStart(0)),
-				ctx.GetStart(0),
-				ctx.GetEnd(0)-ctx.GetStart(0));
+			re_result.Add(ctx.GetStart(0), ctx.GetEnd(0)-ctx.GetStart(0));
 
 			if ( num != 0 && (count >= num) ) {
 				break;
@@ -5660,6 +5709,9 @@ CValue	CSystemFunction::RE_SPLIT_CORE(const CValue &arg, CLocalVariable &lvar, c
 		vm.logger().Error(E_W, 17, fncname, d, l);
 		SetError(17);
 	}
+
+	// 例外で止まったときも、それまでの一致は詳細に残す
+	re_result.Commit(arg0);
 
 	return splits;
 }
@@ -7423,15 +7475,14 @@ CValue	CSystemFunction::GETCALLSTACK(CSF_FUNCPARAM &p)
  */
 void	CSystemFunction::StoreReResultDetails(const yaya::string_t &str,const CRegexpContext &ctx)
 {
+	// 一致しなかったグループは飛ばして詰める（添字はグループ番号と一致しない）
 	int	sz = ctx.GetGroupCount();
 	for(int i = 0; i <= sz; i++) {
 		if ( ctx.IsMatched(i) ) {
-			AppendReResultDetail(
-				str.substr(ctx.GetStart(i),ctx.GetEnd(i)-ctx.GetStart(i)),
-				ctx.GetStart(i),
-				ctx.GetEnd(i)-ctx.GetStart(i));
+			re_result.Add(ctx.GetStart(i), ctx.GetEnd(i)-ctx.GetStart(i));
 		}
 	}
+	re_result.Commit(str);
 }
 
 /* -----------------------------------------------------------------------
@@ -7441,21 +7492,92 @@ void	CSystemFunction::StoreReResultDetails(const yaya::string_t &str,const CRege
  */
 void	CSystemFunction::ClearReResultDetails(void)
 {
-	re_str.array().clear();
-	re_pos.array().clear();
-	re_len.array().clear();
+	re_result.Clear();
 }
 
 /* -----------------------------------------------------------------------
- *  関数名  ：  CSystemFunction::AppendReResultDetail
- *  機能概要：  正規表現系関数の処理結果詳細を1つ蓄積します
+ *  関数名  ：  CReResult::Commit
+ *  機能概要：  Add で記録した一致の範囲（最も手前の位置から最も後ろの終わりまで）を、元の文字列から写します
+ *
+ *  写すのは記録した範囲だけなので、大きな文字列の先頭で一致したときに全体を写すことはない
+ *  （正規表現の照合は、少なくともその範囲を読んでいる）
  * -----------------------------------------------------------------------
  */
-void	CSystemFunction::AppendReResultDetail(const yaya::string_t &str, int pos, int len)
+void	CReResult::Commit(const yaya::string_t &src)
 {
-	re_str.array().emplace_back(str);
-	re_pos.array().emplace_back(pos);
-	re_len.array().emplace_back(len);
+	if ( m_committed ) {
+		return;
+	}
+	m_committed = true;
+
+	if ( m_pos.empty() ) {
+		m_src.erase();
+		m_base = 0;
+		return;
+	}
+
+	int srclen = static_cast<int>(src.size());
+	int lo = m_pos[0];
+	int hi = m_pos[0] + m_len[0];
+	for(size_t i = 1; i < m_pos.size(); ++i) {
+		if ( m_pos[i] < lo ) { lo = m_pos[i]; }
+		if ( m_pos[i] + m_len[i] > hi ) { hi = m_pos[i] + m_len[i]; }
+	}
+	if ( lo < 0 ) { lo = 0; }
+	if ( hi > srclen ) { hi = srclen; }
+	if ( lo > hi ) { lo = hi; }
+
+	m_base = lo;
+	m_src.assign(src, static_cast<size_t>(lo), static_cast<size_t>(hi - lo));
+}
+
+/* -----------------------------------------------------------------------
+ *  関数名  ：  CReResult::Get / Build
+ *  機能概要：  RE_GETSTR / RE_GETPOS / RE_GETLEN が返す配列を作ります（作ったものは取っておく）
+ * -----------------------------------------------------------------------
+ */
+CValue	CReResult::Get(int kind)
+{
+	if ( ! m_cached[kind] ) {
+		m_cache[kind] = Build(kind);
+		m_cached[kind] = true;
+	}
+	return m_cache[kind];
+}
+
+CValue	CReResult::Build(int kind) const
+{
+	CValue result(F_TAG_ARRAY, 0/*dmy*/);
+	CValueArray &a = result.array();
+	size_t n = m_pos.size();
+	a.reserve(n);
+
+	size_t i;
+	if ( kind == KIND_POS ) {
+		for(i = 0; i < n; ++i) {
+			a.emplace_back(m_pos[i]);
+		}
+	}
+	else if ( kind == KIND_LEN ) {
+		for(i = 0; i < n; ++i) {
+			a.emplace_back(m_len[i]);
+		}
+	}
+	else {
+		int srclen = static_cast<int>(m_src.size());
+		for(i = 0; i < n; ++i) {
+			// Commit が写した範囲の外（Commit し忘れなど）は空文字列にする
+			int s = m_pos[i] - m_base;
+			int e = s + m_len[i];
+			if ( ! m_committed || s < 0 || e > srclen || s > e ) {
+				a.emplace_back(yaya::string_t());
+			}
+			else {
+				a.emplace_back(m_src.substr(static_cast<size_t>(s), static_cast<size_t>(e - s)));
+			}
+		}
+	}
+	return result;
 }
 
 /* -----------------------------------------------------------------------

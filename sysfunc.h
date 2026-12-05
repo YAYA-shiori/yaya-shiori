@@ -45,6 +45,59 @@ class CSF_FUNCPARAM;
 class	CSystemFunction;
 class	CSystemFunctionInit;
 
+// 正規表現系関数の処理結果の詳細（RE_GETSTR / RE_GETPOS / RE_GETLEN が返す配列）
+// 一致のたびに配列の要素（部分文字列と CValue 3つ）を作ると、一致の多い大きな文字列で重い。
+// 一致の位置と長さだけを記録し、元の文字列は記録した範囲だけを写しておき、配列は読まれたときに作る。
+// 作った配列は次に結果が変わるまで取っておく（返した配列は共有されるので、作った後は書き換えない）
+class CReResult
+{
+private:
+	std::vector<int>	m_pos;		// 一致した位置（元の文字列の先頭から）
+	std::vector<int>	m_len;		// 一致した長さ
+	yaya::string_t		m_src;		// 元の文字列のうち、記録した範囲（m_base から）の写し
+	int					m_base;		// m_src の先頭の、元の文字列での位置
+	bool				m_committed;	// m_src が m_pos / m_len に追いついているか
+
+	CValue	m_cache[3];				// 作った配列（文字列 / 位置 / 長さ）
+	bool	m_cached[3];
+
+	void	ResetCache(void) {
+		for(int i = 0; i < 3; ++i) {
+			if ( m_cached[i] ) { m_cache[i] = CValue(); m_cached[i] = false; }
+		}
+	}
+	CValue	Build(int kind) const;
+
+public:
+	enum { KIND_STR = 0, KIND_POS = 1, KIND_LEN = 2 };
+
+	CReResult(void) : m_base(0), m_committed(true) { m_cached[0] = m_cached[1] = m_cached[2] = false; }
+
+	void	Clear(void) { m_pos.clear(); m_len.clear(); m_src.erase(); m_base = 0; m_committed = true; ResetCache(); }
+	// 一致を1つ記録する。続けて Commit で元の文字列を渡すこと
+	void	Add(int pos, int len) { m_pos.push_back(pos); m_len.push_back(len); m_committed = false; ResetCache(); }
+	// Add で記録した位置の基準になる文字列から、記録した範囲を写す
+	void	Commit(const yaya::string_t &src);
+
+	size_t	size(void) const { return m_pos.size(); }
+	int		pos(size_t i) const { return m_pos[i]; }
+	int		len(size_t i) const { return m_len[i]; }
+
+	CValue	Get(int kind);
+
+	void	swap(CReResult &r) {
+		m_pos.swap(r.m_pos);
+		m_len.swap(r.m_len);
+		m_src.swap(r.m_src);
+		std::swap(m_base, r.m_base);
+		std::swap(m_committed, r.m_committed);
+		for(int i = 0; i < 3; ++i) {
+			m_cache[i].swap(r.m_cache[i]);
+			std::swap(m_cached[i], r.m_cached[i]);
+		}
+	}
+};
+
 // システム関数が「直前の呼び出し」について覚えている状態（GETLASTERROR、LSO、RE_GETSTRなど）
 // ワーカースレッドと実行権を切り替えるとき、スレッドごとに持てるよう入れ替える（workthread.cpp）
 class CSysFuncState
@@ -52,14 +105,10 @@ class CSysFuncState
 public:
 	int		lasterror;
 	yaya::int_t	lso;
-	CValue	re_str;
-	CValue	re_pos;
-	CValue	re_len;
+	CReResult	re_result;
 	int		re_option;
 
-	// 正規表現の結果は、CSystemFunctionと同じく空の配列で始める（空の値のままだと配列として使えない）
-	CSysFuncState(void) : lasterror(0), lso(0),
-		re_str(F_TAG_ARRAY, 0/*dmy*/), re_pos(F_TAG_ARRAY, 0/*dmy*/), re_len(F_TAG_ARRAY, 0/*dmy*/), re_option(0) { }
+	CSysFuncState(void) : lasterror(0), lso(0), re_option(0) { }
 };
 
 typedef CValue (CSystemFunction::*SysFuncProc)(CSF_FUNCPARAM &p);
@@ -79,9 +128,7 @@ private:
 	int		lasterror;					// 最期に発生したエラーの番号
 	yaya::int_t	lso;					// LSOが返す値（選択が無いときは -1。符号なしにすると 32bit で 4294967295 になる）
 
-	CValue	re_str;						// 正規表現処理結果の詳細情報（一致した文字列）
-	CValue	re_pos;						// 正規表現処理結果の詳細情報（一致した位置）
-	CValue	re_len;						// 正規表現処理結果の詳細情報（一致した長さ）
+	CReResult	re_result;				// 正規表現処理結果の詳細情報（一致した文字列・位置・長さ）
 
 	int re_option; //正規表現オプション
 
@@ -110,9 +157,7 @@ public:
 	void	SwapState(CSysFuncState &s) {
 		std::swap(lasterror, s.lasterror);
 		std::swap(lso, s.lso);
-		re_str.swap(s.re_str);
-		re_pos.swap(s.re_pos);
-		re_len.swap(s.re_len);
+		re_result.swap(s.re_result);
 		std::swap(re_option, s.re_option);
 	}
 
@@ -120,10 +165,6 @@ public:
 				CValueArgArray &valuearg, CLocalVariable &lvar, int l, CFunction *thisfunc);
 
 private:
-	CValue	*GetReStrPtr(void) { return &re_str; }
-	CValue	*GetRePosPtr(void) { return &re_pos; }
-	CValue	*GetReLenPtr(void) { return &re_len; }
-
 	bool ProcessTranslateSyntax(std::vector<yaya::char_t> &array,yaya::string_t &str, const yaya::string_t &d, int l);
 
 	CValue	ToLowerOrUpper(CSF_FUNCPARAM &p,const yaya::char_t *funcname,bool isUpper);
@@ -404,7 +445,6 @@ protected:
 
 	void	StoreReResultDetails(const yaya::string_t &str,const CRegexpContext &ctx);
 	void	ClearReResultDetails(void);
-	void	AppendReResultDetail(const yaya::string_t &str, int pos, int len);
 	void	SetError(int code);
 
 	int		GetCharset(const CValue &var,const wchar_t *fname, const yaya::string_t &d, int l);
