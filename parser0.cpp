@@ -11,6 +11,7 @@
 
 #include <string>
 #include <vector>
+#include <string.h>
 
 #if defined(POSIX)
 
@@ -1185,16 +1186,60 @@ bool	CParser0::IsPreProcessDefined(const yaya::string_t& name, const std::vector
 }
 
 /* -----------------------------------------------------------------------
+ *  関数名  ：  MakeDefineHeadTable
+ *  機能概要：  ExecDefinePreProcess用。行に現れる文字の表を作ります
+ *  　　　　　  文字の下位12ビットで引くので、別の文字と重なることがあるが、余分に検索するだけで結果は変わらない
+ * -----------------------------------------------------------------------
+ */
+#define	DEFINE_HEAD_BITS	4096
+
+static void	MakeDefineHeadTable(const yaya::string_t &str, unsigned char *table)
+{
+	memset(table, 0, DEFINE_HEAD_BITS / 8);
+	const yaya::char_t *p = str.c_str();
+	const yaya::char_t *e = p + str.size();
+	for ( ; p < e ; ++p ) {
+		unsigned int c = static_cast<unsigned int>(*p) & (DEFINE_HEAD_BITS - 1);
+		table[c >> 3] |= static_cast<unsigned char>(1 << (c & 7));
+	}
+}
+
+/* -----------------------------------------------------------------------
  *  関数名  ：  CParser0::ExecDefinePreProcess
  *  機能概要：  #define/#globaldefine処理。文字列を置換します
  * -----------------------------------------------------------------------
  */
 void	CParser0::ExecDefinePreProcess(yaya::string_t &str, const std::vector<CDefine>& defines)
 {
-	for(std::vector<CDefine>::const_iterator it = defines.begin(); it != defines.end(); it++) {
-		if (str.size() >= it->before.size()) {
-			yaya::ws_replace(str, it->before.c_str(), it->after.c_str());
+	// 短い行や define が少ないときは、そのまま順に置換する
+	if (str.size() < 256 || defines.size() < 8) {
+		for(std::vector<CDefine>::const_iterator it = defines.begin(); it != defines.end(); it++) {
+			if (str.size() >= it->before.size()) {
+				yaya::ws_replace(str, it->before.c_str(), it->after.c_str());
+			}
 		}
+		return;
+	}
+
+	// 長い行では、行に現れる文字の表を先に作り、置換前の文字列の先頭文字が行に無い define を検索せずに飛ばす
+	// （数値の並ぶ長い行に、数百の define の検索を毎回かけていた）
+	// 置換が起きたら表を作り直すので、置換の順番と連鎖の結果は変わらない
+	unsigned char table[DEFINE_HEAD_BITS / 8];
+	MakeDefineHeadTable(str, table);
+
+	for(std::vector<CDefine>::const_iterator it = defines.begin(); it != defines.end(); it++) {
+		if (it->before.empty() || str.size() < it->before.size()) {
+			continue;
+		}
+		unsigned int c = static_cast<unsigned int>(it->before[0]) & (DEFINE_HEAD_BITS - 1);
+		if ( (table[c >> 3] & (1 << (c & 7))) == 0 ) {
+			continue;
+		}
+		if (str.find(it->before) == yaya::string_t::npos) {
+			continue;
+		}
+		yaya::ws_replace(str, it->before.c_str(), it->after.c_str());
+		MakeDefineHeadTable(str, table);
 	}
 }
 
@@ -1889,36 +1934,48 @@ char	CParser0::StructWhen(yaya::string_t& str, std::vector<CCell>& cells, const 
  *  渡された文字列はこの関数で破壊されます
  * -----------------------------------------------------------------------
  */
-//#include <iostream>
 void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 {
+	// 切り出し済みの部分を削って残りを作り直すのではなく、開始位置 pos を進めて読む
+	// （1行に数千の演算子が並ぶ配列リテラルでは、残りの複写が行長の2乗になっていた）
+	// 項の前後の空白は従来どおり除く。末尾の空白は最初に一度だけ除き、先頭の空白は pos を進めて飛ばす
+	CutEndSpace(str);
+	const size_t strlen = str.size();
+	size_t pos = 0;
+	while (pos < strlen && IsSpace(str[pos])) { ++pos; }
+
+	// 演算子の先頭になりうる文字の表（演算子はすべて ASCII で始まる）
+	bool taghead[128];
+	memset(taghead, 0, sizeof(taghead));
+	for ( size_t t = 0 ; t < FORMULATAG_NUM ; ++t ) {
+		taghead[formulatag[t][0] & 0x7F] = true;
+	}
+
 	yaya::string_t cell_name;
-	yaya::string_t bstr;
 
 	for( ; ; ) {
 		// 分割位置を取得　最も手前で最も名前が長く、クォートされていない演算子を探す
 		ptrdiff_t tagpoint = -1;
 		int	tagtype  = 0;
 		size_t taglen   = 0;
-		
-//		wcout << endl << "str: " << str << endl;
-//		wcout << "WordMatch:" << endl;
 
 		bool in_dq = 0;
 		bool in_sq = 0;
-		size_t strlen = str.size();
-		for(size_t i = 0; i < strlen; ++i) {
-			if (str[i] == L'\"') {
+		for(size_t i = pos; i < strlen; ++i) {
+			const yaya::char_t c = str[i];
+			if (c == L'\"') {
 				if (!in_sq)
 					in_dq = !in_dq;
 				continue;
 			}
-			if (str[i] == L'\'') {
+			if (c == L'\'') {
 				if (!in_dq)
 					in_sq = !in_sq;
 				continue;
 			}
 			if (in_dq || in_sq)
+				continue;
+			if (static_cast<unsigned int>(c) >= 128 || !taghead[c])
 				continue;
 
 			ptrdiff_t result = -1;
@@ -1937,7 +1994,8 @@ void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 			if ( result >= 0 ) {
 				// _in_ 演算子は識別子名に埋め込まれている場合は演算子として認識しない
 				// 例: _total_in_answer は演算子 _in_ を含む式ではなく識別子として扱う
-				if ( result == F_TAG_IFIN && i > 0 ) {
+				// 項の先頭（pos）では直前の文字を見ない（直前は前の演算子か空白）
+				if ( result == F_TAG_IFIN && i > pos ) {
 					yaya::char_t prev = str[i - 1];
 					bool preceded_by_ident = (prev >= L'A' && prev <= L'Z') ||
 					                         (prev >= L'a' && prev <= L'z') ||
@@ -1951,63 +2009,26 @@ void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 
 				tagtype = static_cast<int>(result);
 				taglen  = formulatag_len[tagtype];
-				
-				bstr.assign(str, i + taglen, str.size());
-				CutSpace(bstr);
-
 				tagpoint = i;
-
-//				wcout << "d0: " << d0 << endl;
-//				wcout << "d1: " << d1 << endl;
 				break;
 			}
 		}
-/*		wcout << "  tagpoint: " << tagpoint << endl;
-		wcout << "  tagtype: " << tagtype << endl;
-		wcout << "  taglen: " << taglen << endl;
-		wcout << "  bstr: " << bstr << endl;
 
-		wcout << "Aya5:" << endl;
-		tagpoint = -1;
-		tagtype  = 0;
-		taglen   = 0;
-
-		for(size_t i = 0; i < FORMULATAG_NUM; i++) {
-		yaya::string_t	d0, d1;
-			if (!Split_IgnoreDQ(str, d0, d1, (wchar_t *)formulatag[i]))
-				continue;
-			int	d_point = d0.size();
-			if (tagpoint == -1 ||
-				(tagpoint != -1 && ((tagpoint > d_point) || tagpoint == d_point && taglen < formulatag_len[i]))) {
-				tagpoint = d_point;
-				tagtype  = i;
-				taglen   = formulatag_len[i];
-				bstr = d1;
-//				wcout << "d0: " << d0 << endl;
-//				wcout << "d1: " << d1 << endl;
-			}
-		}
-
-		wcout << "  tagpoint: " << tagpoint << endl;
-		wcout << "  tagtype: " << tagtype << endl;
-		wcout << "  taglen: " << taglen << endl;
-		wcout << "  bstr: " << bstr << endl;
-*/
 		// 見つからない場合は最後の項を登録して抜ける
 		if (tagpoint == -1) {
-			CCell	addcell(F_TAG_NOP);
-			addcell.value().s_value = str;
-			CutSpace(addcell.value().s_value);
-			if (addcell.value_const().s_value.size())
+			if (pos < strlen) {
+				CCell	addcell(F_TAG_NOP);
+				addcell.value().s_value.assign(str, pos, strlen - pos);
 				cells.emplace_back(addcell);
+			}
 			break;
 		}
 		// 見つかったので登録する
 		else {
 			// 項の登録　空文字列は登録しない
-			if (tagpoint > 0) {
-				cell_name.assign(str, 0, tagpoint);
-				CutSpace(cell_name);
+			if (static_cast<size_t>(tagpoint) > pos) {
+				cell_name.assign(str, pos, tagpoint - pos);
+				CutEndSpace(cell_name);
 				if (cell_name.length()) {
 					CCell	addcell(F_TAG_NOP);
 					addcell.value().s_value = cell_name;
@@ -2016,8 +2037,9 @@ void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 			}
 			// 演算子の登録
 			cells.emplace_back(CCell(tagtype + F_TAG_ORIGIN));
-			// 元の文字列から取り出し済の要素を削る
-			str = bstr;
+			// 演算子の後ろへ進め、続く空白を飛ばす
+			pos = tagpoint + taglen;
+			while (pos < strlen && IsSpace(str[pos])) { ++pos; }
 		}
 	}
 }
