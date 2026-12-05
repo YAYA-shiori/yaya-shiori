@@ -809,20 +809,20 @@ void	CFunction::Foreach(CExecFrame &fr, CLocalVariable &lvar, CSelecter &output,
 				delimiter = pvm->variable().GetDelimiter(st0.cell()[0].index);
 			}
 			else if (st0.cell()[0].value_GetType() == F_TAG_LOCALVARIABLE)
-				delimiter = lvar.GetDelimiter(st0.cell()[0].name);
+				delimiter = lvar.GetDelimiter(st0.cell()[0].get_name());
 		}
 		else {
 			CCell *l_cell = &(st0.cell()[st0.serial()[st0.serial_size() - 1].tindex]);
 			if (l_cell->value_GetType() == F_TAG_VARIABLE)
 				delimiter = pvm->variable().GetDelimiter(l_cell->index);
 			else if (l_cell->value_GetType() == F_TAG_LOCALVARIABLE)
-				delimiter = lvar.GetDelimiter(l_cell->name);
+				delimiter = lvar.GetDelimiter(l_cell->get_name());
 			else if (l_cell->value_GetType() == F_TAG_ARRAYORDER) {
 				l_cell = &(st0.cell()[st0.serial()[st0.serial_size() - 1].tindex - 1]);
 				if (l_cell->value_GetType() == F_TAG_VARIABLE)
 					delimiter = pvm->variable().GetDelimiter(l_cell->index);
 				else if (l_cell->value_GetType() == F_TAG_LOCALVARIABLE)
-					delimiter = lvar.GetDelimiter(l_cell->name);
+					delimiter = lvar.GetDelimiter(l_cell->get_name());
 			}
 		}
 		sz = SplitToMultiString(value.GetValueString(), &s_array, delimiter);
@@ -883,7 +883,7 @@ void	CFunction::Foreach(CExecFrame &fr, CLocalVariable &lvar, CSelecter &output,
 				pvm->variable().SetValue(s_cell->index, subst_value);
 			}
 			else if ( type == F_TAG_LOCALVARIABLE ) {
-				lvar.SetValue(s_cell->name, subst_value);
+				lvar.SetValue(s_cell->get_name(), subst_value);
 			}
 			else {
 				substerr = true;
@@ -983,6 +983,48 @@ YAYA_NOINLINE void	CFunction::ApplyBinaryOp(CExecFrame &fr, CCell &o_cell, int o
 YAYA_NOINLINE void	CFunction::SetIntAnswer(CExecFrame &fr, const CStatement &st, CCell &o_cell, int value)
 {
 	fr.at(st, o_cell).ansv() = CValue(value);
+}
+
+/* -----------------------------------------------------------------------
+ *  関数名  ：  CFunction::GetLiteralAnswer
+ *  機能概要：  数値のまま持っているリテラルの値を、項の一時値に作って返します
+ *
+ *  中間コードの項は読み取り専用なので、CValueはこの項の実行フレーム上の一時値に作る。
+ *  同じ式の中で複数のリテラルが同時に使われる（1 + 2）ので、項ごとの一時値を使う。
+ *  すでに同じ値が入っていれば何もしない（ループや使い回すフレームで毎回書き直さない）。
+ *  GetValueRefForCalcの再帰の経路に載るのでフレームを大きくしないよう、別の関数にしてある
+ * -----------------------------------------------------------------------
+ */
+YAYA_NOINLINE const CValue&	CFunction::GetLiteralAnswer(CExecFrame &fr, const CStatement &st, const CCell &cell)
+{
+	CValue &a = fr.at(st, cell).ansv();
+	if (cell.inline_is_double()) {
+		if (a.GetType() != F_TAG_DOUBLE || a.d_value != cell.inline_double()) {
+			a = cell.inline_double();
+		}
+	}
+	else {
+		if (a.GetType() != F_TAG_INT || a.i_value != cell.inline_int()) {
+			a = cell.inline_int();
+		}
+	}
+	return a;
+}
+
+/* -----------------------------------------------------------------------
+ *  関数名  ：  AppendLiteralElement
+ *  機能概要：  数値のまま持っているリテラルを、配列の末尾の要素として足します
+ *  　　　　　  Comma / CommaAdd用（項の一時値を作らずに、配列へ直接作る）
+ * -----------------------------------------------------------------------
+ */
+static YAYA_NOINLINE void	AppendLiteralElement(CValueArray &arr, const CCell &cell)
+{
+	if (cell.inline_is_double()) {
+		arr.emplace_back(CValue(cell.inline_double()));
+	}
+	else {
+		arr.emplace_back(CValue(cell.inline_int()));
+	}
 }
 
 #if defined(_MSC_VER) && _MSC_VER < 1300
@@ -1089,7 +1131,7 @@ const CValue& CFunction::GetFormulaAnswer(CExecFrame &fr, CLocalVariable &lvar, 
 				{
 					std_shared_ptr<CValue> tmp_ansv = fr.at(st, o_cell).ansv_shared_create();
 					if (ExecFunctionWithArgs(fr, *tmp_ansv.get(), it->index, st, lvar)) {
-						pvm->logger().Error(E_E, 33, st.cell()[it->index[0]].name, dicfilename, st.linecount);
+						pvm->logger().Error(E_E, 33, st.cell()[it->index[0]].get_name(), dicfilename, st.linecount);
 					}
 					fr.at(st, o_cell).ansv_shared() = tmp_ansv;
 				}
@@ -1161,9 +1203,12 @@ const CValue& CFunction::GetValueRefForCalc(CExecFrame &fr, CCell &cell, CStatem
 	if (cell.value_GetType() < F_TAG_ORIGIN_VALUE)
 		return fr.at(st, cell).ansv();
 
-	// 即値ならそれをそのまま返す
-	if (cell.value_GetType() <= F_TAG_STRING)
-		return cell.value();
+	// 即値ならそれをそのまま返す（数値のまま持っているものは一時値に作る）
+	if (cell.value_GetType() <= F_TAG_STRING) {
+		if (cell.is_inline_num())
+			return GetLiteralAnswer(fr, st, cell);
+		return cell.value_const();
+	}
 
 	// 関数なら実行して結果を、変数ならその内容を返す
 	switch(cell.value_GetType()) {
@@ -1177,7 +1222,7 @@ const CValue& CFunction::GetValueRefForCalc(CExecFrame &fr, CCell &cell, CStatem
 	case F_TAG_USERFUNC: {
 		CFunction	*pfunc = GetUserFunction(cell);
 		if (pfunc == NULL) {
-			pvm->logger().Error(E_E, 71, cell.name, dicfilename, st.linecount);
+			pvm->logger().Error(E_E, 71, cell.get_name(), dicfilename, st.linecount);
 			return emptyvalue;
 		}
 		CValue	arg(F_TAG_ARRAY, 0/*dmy*/);
@@ -1193,8 +1238,8 @@ const CValue& CFunction::GetValueRefForCalc(CExecFrame &fr, CCell &cell, CStatem
 			return emptyvalue;
 		}
 	case F_TAG_LOCALVARIABLE:
-		if (lvar.GetPtr(cell.name) != NULL) {
-			return lvar.GetPtr(cell.name)->call_watcher(*pvm,fr.at(st, cell).ansv());
+		if (lvar.GetPtr(cell.get_name()) != NULL) {
+			return lvar.GetPtr(cell.get_name())->call_watcher(*pvm,fr.at(st, cell).ansv());
 		}
 		else {
 			return emptyvalue;
@@ -1246,7 +1291,7 @@ int CFunction::ReindexUserFunctions(void)
 			CCell &cl = st.cell()[j];
 
 			if ( cl.value_GetType() == F_TAG_USERFUNC ) {
-				ptrdiff_t index = pvm->function_parse().GetFunctionIndexFromName(cl.name);
+				ptrdiff_t index = pvm->function_parse().GetFunctionIndexFromName(cl.get_name());
 				if ( index < 0 ) {
 					pvm->logger().Error(E_E, 71, dicfilename, st.linecount);
 					error += 1;
@@ -1374,6 +1419,11 @@ char	CFunction::Comma(CExecFrame &fr, CValue &answer, std::vector<size_t> &sid, 
 	CValueArray	t_array;
 
 	for(std::vector<size_t>::iterator it = sid.begin(); it != sid.end(); it++) {
+		// 数値のままのリテラルは、項の一時値を作らず配列へ直接足す（大きな配列リテラルで一時値が残らないように）
+		if (st.cell()[*it].is_inline_num()) {
+			AppendLiteralElement(t_array, st.cell()[*it]);
+			continue;
+		}
 		const CValue &addv = GetValueRefForCalc(fr, st.cell()[*it], st, lvar);
 		
 		if (addv.GetType() == F_TAG_ARRAY) {
@@ -1407,6 +1457,11 @@ char	CFunction::CommaAdd(CExecFrame &fr, CValue &answer, std::vector<size_t> &si
 	it++; //最初＝左辺は代入先なので飛ばす
 
 	for( ; it != sid.end(); it++) {
+		// 数値のままのリテラルは、項の一時値を作らず配列へ直接足す（評価で何も変わらないので配列は取り直さない）
+		if (st.cell()[*it].is_inline_num()) {
+			AppendLiteralElement(answer.array(), st.cell()[*it]);
+			continue;
+		}
 		const CValue &addv = GetValueRefForCalc(fr, st.cell()[*it], st, lvar);
 
 		// 右辺の関数が左辺の変数を代入し直すことがあるので、右辺を評価したあとに配列を取り直す
@@ -1447,7 +1502,7 @@ CVariable*	CFunction::GetSubstVariable(const CCell &vcell, CLocalVariable &lvar)
 		return pvm->variable().GetPtr(vcell.index);
 	}
 	else {
-		return lvar.GetPtr(vcell.name);
+		return lvar.GetPtr(vcell.get_name());
 	}
 }
 
@@ -1646,7 +1701,7 @@ char	CFunction::Subst(CExecFrame &fr, int type, CValue &answer, std::vector<size
 		pvm->variable().SetValue(sid_0_cell->index, answer);
 		return 0;
 	case F_TAG_LOCALVARIABLE:
-		lvar.SetValue(sid_0_cell->name, answer);
+		lvar.SetValue(sid_0_cell->get_name(), answer);
 		return 0;
 	case F_TAG_ARRAYORDER: {
 			if (sid[0] > 0)
@@ -1686,7 +1741,7 @@ const CValue& CFunction::GetCompoundSubstLeftValue(CExecFrame &fr, std::vector<s
 			pcontainer = pvar ? &(pvar->value_const()) : &emptyvalue;
 		}
 		else if (vcell.value_GetType() == F_TAG_LOCALVARIABLE) {
-			CVariable *pvar = lvar.GetPtr(vcell.name);
+			CVariable *pvar = lvar.GetPtr(vcell.get_name());
 			pcontainer = pvar ? &(pvar->value_const()) : &emptyvalue;
 		}
 
@@ -1738,7 +1793,7 @@ char	CFunction::SubstToArray(CExecFrame &fr, CCell &vcell, CCell &ocell, CValue 
 			pvar = pvm->variable().GetPtr(vcell.index);
 		}
 		else if (vcell.value_GetType() == F_TAG_LOCALVARIABLE) {
-			pvar = lvar.GetPtr(vcell.name);
+			pvar = lvar.GetPtr(vcell.get_name());
 		}
 		if (pvar != NULL && pvar->watcher.empty()) {
 			pvar->value().SetArrayValue(t_order, answer, spread);
@@ -1761,7 +1816,7 @@ char	CFunction::SubstToArray(CExecFrame &fr, CCell &vcell, CCell &ocell, CValue 
 		pvm->variable().SetValue(vcell.index, value);
 		return 0;
 	case F_TAG_LOCALVARIABLE:
-		lvar.SetValue(vcell.name, value);
+		lvar.SetValue(vcell.get_name(), value);
 		return 0;
 	case F_TAG_HOOKBRACKETOUT:
 		return SubstToArray(fr, st.cell()[upper - 1], st.cell()[upper], value, st, lvar, upper, false);
@@ -1942,11 +1997,11 @@ CFunction*	CFunction::GetUserFunction(const CCell &cell)
 		return &def.func[size_t(cell.index)];
 	}
 
-	if (cell.index >= 0 && size_t(cell.index) < def.func.size() && def.func[size_t(cell.index)].name == cell.name) {
+	if (cell.index >= 0 && size_t(cell.index) < def.func.size() && def.func[size_t(cell.index)].name == cell.get_name()) {
 		return &def.func[size_t(cell.index)];
 	}
 
-	ptrdiff_t	index = def.GetFunctionIndexFromName(cell.name);
+	ptrdiff_t	index = def.GetFunctionIndexFromName(cell.get_name());
 	if (index < 0) {
 		return NULL;
 	}
@@ -1974,7 +2029,7 @@ char	CFunction::ExecFunctionWithArgs(CExecFrame &fr, CValue &answer, std::vector
 	// 関数を取得　引数の中で関数表が差し替えられることがあるので、引数を作ってから引く
 	CFunction	*pfunc = GetUserFunction(fcell);
 	if (pfunc == NULL) {
-		pvm->logger().Error(E_E, 71, fcell.name, dicfilename, st.linecount);
+		pvm->logger().Error(E_E, 71, fcell.get_name(), dicfilename, st.linecount);
 		answer = CValue();
 		return 0;
 	}
@@ -2100,7 +2155,7 @@ YAYA_NOINLINE char	CFunction::WriteBackFeedback(CExecFrame &fr, CLocalVariable &
 					pvm->variable().SetValue(st.cell()[(*it) + 1].index, v_value);
 					break;
 				case F_TAG_LOCALVARIABLE:
-					lvar.SetValue(st.cell()[(*it) + 1].name, v_value);
+					lvar.SetValue(st.cell()[(*it) + 1].get_name(), v_value);
 					break;
 				default:
 					break;
@@ -2276,7 +2331,7 @@ void CFunction::EncodeArrayOrder(CCell &vcell, const CValue &order, CLocalVariab
 		if (vcell.value_GetType() == F_TAG_VARIABLE)
 			adddlm = pvm->variable().GetDelimiter(vcell.index);
 		else if (vcell.value_GetType() == F_TAG_LOCALVARIABLE)
-			adddlm = lvar.GetDelimiter(vcell.name);
+			adddlm = lvar.GetDelimiter(vcell.get_name());
 		result.array().emplace_back(adddlm);
 	}
 }

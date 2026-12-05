@@ -1685,8 +1685,7 @@ char	CParser0::StructFormula(yaya::string_t& str, std::vector<CCell>& cells, con
 		// 負符号（-の直前の項が無いかあるいは")"以外の演算子　"-1*"に整形する）
 		if (it->value_GetType() == F_TAG_MINUS) {
 			if (it == cells.begin()) {
-				it->value_SetType(F_TAG_NOP);
-				it->value().s_value = L"-1";
+				it->set_inline_int(-1, F_TAG_NOP);
 				it++;
 				CCell	addcell2(F_TAG_MUL);
 				it = cells.insert(it, addcell2);
@@ -1697,8 +1696,7 @@ char	CParser0::StructFormula(yaya::string_t& str, std::vector<CCell>& cells, con
 			itm--;
 			if (!F_TAG_ISOUT_OR_NOP(itm->value_GetType()))
 			{
-				it->value_SetType(F_TAG_NOP);
-				it->value().s_value = L"-1";
+				it->set_inline_int(-1, F_TAG_NOP);
 				it++;
 				CCell	addcell2(F_TAG_MUL);
 				it = cells.insert(it, addcell2);
@@ -1711,7 +1709,7 @@ char	CParser0::StructFormula(yaya::string_t& str, std::vector<CCell>& cells, con
 			it->value_SetType(F_TAG_PLUSEQUAL);
 			it++;
 			CCell	addcell(F_TAG_NOP);
-			addcell.value().s_value = L"1";
+			addcell.set_inline_int(1, F_TAG_NOP);
 			it = cells.insert(it, addcell);
 			it++;
 			continue;
@@ -1721,7 +1719,7 @@ char	CParser0::StructFormula(yaya::string_t& str, std::vector<CCell>& cells, con
 			it->value_SetType(F_TAG_MINUSEQUAL);
 			it++;
 			CCell	addcell(F_TAG_NOP);
-			addcell.value().s_value = L"1";
+			addcell.set_inline_int(1, F_TAG_NOP);
 			it = cells.insert(it, addcell);
 			it++;
 			continue;
@@ -1733,14 +1731,14 @@ char	CParser0::StructFormula(yaya::string_t& str, std::vector<CCell>& cells, con
 				return 0;
 			}
 			CCell	addcell(F_TAG_NOP);
-			addcell.value().s_value = L"0";
+			addcell.set_inline_int(0, F_TAG_NOP);
 			it = cells.insert(it, addcell);
 			it += 2;
 			continue;
 		}
 		if (it->value_GetType() == F_TAG_EXC) {
 			CCell	addcell(F_TAG_NOP);
-			addcell.value().s_value = L"0";
+			addcell.set_inline_int(0, F_TAG_NOP);
 			it = cells.insert(it, addcell);
 			it += 2;
 			continue;
@@ -1934,6 +1932,25 @@ char	CParser0::StructWhen(yaya::string_t& str, std::vector<CCell>& cells, const 
  *  渡された文字列はこの関数で破壊されます
  * -----------------------------------------------------------------------
  */
+// 項の文字列が、10進数の正規形の整数（符号なし。先頭が0なのは"0"だけ。18桁以下でyaya::int_tに収まる）なら、
+// 項を数値のまま持たせて真を返す。文字列にすると必ず元に戻る形だけを対象にするので、
+// 項の種別を調べる前（F_TAG_NOP）の文字列を読み書きする処理は、value()が文字列を作り直して従来どおり動く。
+// 関数名は数字だけでは作れない（IsLegalFunctionName）ので、関数や変数と取り違えることもない
+static bool SetNumericToken(CCell &cell, const yaya::char_t *s, size_t len)
+{
+	if (len == 0 || len > 18 || (s[0] == L'0' && len > 1))
+		return false;
+
+	yaya::int_t v = 0;
+	for (size_t i = 0; i < len; ++i) {
+		if (s[i] < L'0' || s[i] > L'9')
+			return false;
+		v = v * 10 + (s[i] - L'0');
+	}
+	cell.set_inline_int(v, F_TAG_NOP);
+	return true;
+}
+
 void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 {
 	// 切り出し済みの部分を削って残りを作り直すのではなく、開始位置 pos を進めて読む
@@ -2018,7 +2035,8 @@ void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 		if (tagpoint == -1) {
 			if (pos < strlen) {
 				CCell	addcell(F_TAG_NOP);
-				addcell.value().s_value.assign(str, pos, strlen - pos);
+				if (!SetNumericToken(addcell, str.c_str() + pos, strlen - pos))
+					addcell.value().s_value.assign(str, pos, strlen - pos);
 				cells.emplace_back(addcell);
 			}
 			break;
@@ -2031,7 +2049,8 @@ void	CParser0::StructFormulaCell(yaya::string_t &str, std::vector<CCell> &cells)
 				CutEndSpace(cell_name);
 				if (cell_name.length()) {
 					CCell	addcell(F_TAG_NOP);
-					addcell.value().s_value = cell_name;
+					if (!SetNumericToken(addcell, cell_name.c_str(), cell_name.length()))
+						addcell.value().s_value = cell_name;
 					cells.emplace_back(addcell);
 				}
 			}
@@ -2260,10 +2279,17 @@ char	CParser0::SetCellType(CFunction &func)
  */
 char	CParser0::SetCellType1(CCell& scell, char emb, const yaya::string_t& dicfilename, ptrdiff_t linecount)
 {
+	// 数値のまま持っている整数（StructFormulaCellが作った10進数の正規形）は整数リテラル
+	// （関数名・システム関数名・変数名は数字だけでは作れないので、名前の照合は要らない）
+	if (scell.is_inline_num()) {
+		scell.value_SetType(F_TAG_INT);
+		return 0;
+	}
+
 	// 関数
 	ptrdiff_t i = vm.function_parse().GetFunctionIndexFromName(scell.value_const().s_value);
 	if(i >= 0) {
-		scell.name  = scell.value_const().s_value;
+		scell.set_name(scell.value_const().s_value);
 		scell.value_SetType(F_TAG_USERFUNC);
 		scell.index = i;
 		scell.value_Delete();
@@ -2288,29 +2314,29 @@ char	CParser0::SetCellType1(CCell& scell, char emb, const yaya::string_t& dicfil
 	if ( sysidx >= 0 ) {
 		scell.value_SetType(F_TAG_SYSFUNC);
 		scell.index = sysidx;
-		scell.name  = scell.value_const().s_value;
+		scell.set_name(scell.value_const().s_value);
 		scell.value_Delete();
 		return 0;
 	}
 
 	// 整数リテラル(DEC)
 	if (IsIntString(scell.value_const().s_value)) {
-		scell.value() = yaya::ws_atoll(scell.value_const().s_value);
+		scell.set_inline_int(yaya::ws_atoll(scell.value_const().s_value), F_TAG_INT);
 		return 0;
 	}
 	// 整数リテラル(BIN)
 	if (IsIntBinString(scell.value_const().s_value, 1)) {
-		scell.value() = yaya::ws_atoll(scell.value_const().s_value, 2);
+		scell.set_inline_int(yaya::ws_atoll(scell.value_const().s_value, 2), F_TAG_INT);
 		return 0;
 	}
 	// 整数リテラル(HEX)
 	if (IsIntHexString(scell.value_const().s_value, 1)) {
-		scell.value() = yaya::ws_atoll(scell.value_const().s_value, 16);
+		scell.set_inline_int(yaya::ws_atoll(scell.value_const().s_value, 16), F_TAG_INT);
 		return 0;
 	}
 	// 実数リテラル
 	if (IsDoubleButNotIntString(scell.value_const().s_value)) {
-		scell.value() = yaya::ws_atof(scell.value_const().s_value);
+		scell.set_inline_double(yaya::ws_atof(scell.value_const().s_value));
 		return 0;
 	}
 	// 文字列リテラル(ダブルクォート)
@@ -2384,13 +2410,13 @@ char	CParser0::SetCellType1(CCell& scell, char emb, const yaya::string_t& dicfil
 		scell.value_SetType(F_TAG_VARIABLE);
 		scell.index  = vm.variable().Make(scell.value_const().s_value, 1);
 		vm.variable().GetPtr(scell.index)->SetInCode();
-		scell.name   = scell.value_const().s_value;
+		scell.set_name(scell.value_const().s_value);
 		scell.value_Delete();
 		return 0;
 	case 16:
 		// ローカル変数
 		scell.value_SetType(F_TAG_LOCALVARIABLE);
-		scell.name   = scell.value_const().s_value;
+		scell.set_name(scell.value_const().s_value);
 		scell.value_Delete();
 		return 0;
 	case 3:
@@ -2990,8 +3016,8 @@ char	CParser0::MakeCompleteConvertionWhenToIf(CFunction &func)
 				if (it2->cell()[0].value_GetType() == F_TAG_LOCALVARIABLE &&
 					it2->cell()[1].value_GetType() == F_TAG_EQUAL) {
 					if (!::wcsncmp(PREFIX_CASE_VAR,
-						it2->cell()[0].name.c_str(),PREFIX_CASE_VAR_SIZE)) {
-						caseary[depth] = it2->cell()[0].name;
+						it2->cell()[0].get_name().c_str(),PREFIX_CASE_VAR_SIZE)) {
+						caseary[depth] = it2->cell()[0].get_name();
 						whencnt[depth] = 0;
 						continue;
 					}
@@ -3037,7 +3063,7 @@ char	CParser0::MakeCompleteConvertionWhenToIf(CFunction &func)
 						// 最後の項　これは必ず==判定
 						if (it3 == it2->cell().end()) {
 							CCell	addcell1(F_TAG_LOCALVARIABLE);
-							addcell1.name    = caseary[depthm1];
+							addcell1.set_name(caseary[depthm1]);
 							addcell1.value_Delete();
 							it3 = it2->cell().insert(it3, addcell1);
 							CCell	addcell2(F_TAG_IFEQUAL);
@@ -3051,7 +3077,7 @@ char	CParser0::MakeCompleteConvertionWhenToIf(CFunction &func)
 					if (it3->value_GetType() == F_TAG_OR) {
 						// or
 						CCell	addcell1(F_TAG_LOCALVARIABLE);
-						addcell1.name      = caseary[depthm1];
+						addcell1.set_name(caseary[depthm1]);
 						addcell1.value_Delete();
 						it3 = it2->cell().insert(it3, addcell1);
 						CCell	addcell2(F_TAG_IFEQUAL);
@@ -3069,7 +3095,7 @@ char	CParser0::MakeCompleteConvertionWhenToIf(CFunction &func)
 					else if (it3->value_GetType() == F_TAG_AND) {
 						// and
 						CCell	addcell1(F_TAG_LOCALVARIABLE);
-						addcell1.name      = caseary[depthm1];
+						addcell1.set_name(caseary[depthm1]);
 						addcell1.value_Delete();
 						it3 = it2->cell().insert(it3, addcell1);
 						CCell	addcell2(F_TAG_IFLTEQUAL);
@@ -3088,7 +3114,7 @@ char	CParser0::MakeCompleteConvertionWhenToIf(CFunction &func)
 						CCell	addcell3(F_TAG_IFLTEQUAL);
 						it3 = it2->cell().insert(it3, addcell3);
 						CCell	addcell4(F_TAG_LOCALVARIABLE);
-						addcell4.name      = caseary[depthm1];
+						addcell4.set_name(caseary[depthm1]);
 						addcell4.value_Delete();
 						it3 = it2->cell().insert(it3, addcell4);
 						if (it3 == it2->cell().end())

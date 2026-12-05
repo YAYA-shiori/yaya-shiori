@@ -116,6 +116,19 @@ Get-Content "$env:TEMP\claude\yaya_build.log" -Encoding oem
 - **`CValueSub` は廃止済み**（Tc600-1）。配列・ハッシュの要素も `CValue` なので入れ子にできる。旧コードや600-utf8から移植する際は `CValueSub(...)` を `CValue(...)` に置き換える
 - VC6 は `CValue` が不完全型の間に `std::map<CValue,...>` を実体化できないため、ハッシュ関連のメンバ関数はクラス内に書かず、クラス外で inline 定義する
 - `CValue::Less` は配列/ハッシュを扱えない。map のキーや集合要素の比較には `CValueLess` を使う（使わないと配列/ハッシュが全て同一視される）
+
+### 数値リテラルの項（`CCell` の inline）
+
+- 数値リテラルの項は `CValue` を持たず、`CCell` の中に値そのものを持つ（`cell.h` の `is_inline_num()` / `inline_int()` / `inline_double()`）。辞書に数百万個並ぶ数値が、1 個ずつ `CValue` と文字列を確保して膨らむのを避けるため（ssp_doom の `data_gfx.dic` で Private 約 -86MB。膨らみの原因は第 1 フェーズで、Private は確保量の最大値なので、後から値を共有しても戻らない）
+- 項の種別を調べる前（`F_TAG_NOP`）の整数も、10 進数の正規形（符号なし・先頭が 0 なのは `"0"` だけ・18 桁以下）なら数値のまま持つ（`SetNumericToken`、`StructFormula` が補う `-1` / `1` / `0`）。`StructFormula` などの整形は `F_TAG_NOP` で項を判別し、`StructWhen` は文字列に `-` を付け足すので、型は `F_TAG_NOP` のままにしてある。文字列を読み書きする旧来の経路（`value()` / `value_const()` / `value_shared()`）が来たときだけ、`materialize()` が正規形の文字列を作り直す。関数名・変数名は数字だけでは作れない（`IsLegalFunctionName`）ので、数値のままの項は関数や変数と取り違えない
+- **実行時に数値リテラルの項を読むときは `is_inline_num()` / `literal_int()` / `literal_double()` / `GetLiteralAnswer` を通す。** `value()` / `value_const()` / `value_shared()` は、数値のままの項に呼ぶと `m_value` と `m_type` を書き換える（`const` のアクセサからでも）。関数表は全スレッドで共有する読み取り専用の中間コードなので、実行時にこれを呼ぶと競合する。実行時の読み手は `GetValueRefForCalc`（`GetLiteralAnswer` が項の実行フレーム上の一時値に作る）と `Comma` / `CommaAdd`（配列へ直接足す）、診断出力の `logexcode.cpp`
+- 型は `m_type` の下位 16 ビットに**符号付きで**持つ（`F_TAG_NOP` は -1。`pack_type` / `unpack_type`）。`m_type` を直接触らないこと（`& 0xFFFF` だけで切り出すと `F_TAG_NOP` が 65535 になり、項の型付けがすべて壊れる）
+- **`CCell` の名前（`get_name()` / `set_name()`）は、文字列を持たず名前表（`misc.cpp` の `CellNameIntern`）の文字列を指す。** 項ごとの `wstring`（Win32 16B / x64 32B）が数百万の項で膨らむのを避けるため（`CCell` は Win32 VC6 で 44→32B、x64 で 56B。いずれも `sizeof` の実測）。`CCell::name` というメンバは無い（`cell.name` と書くとコンパイルエラーになる）
+  - 表は**プロセス全体で 1 つ**で、複数インスタンス（`multi_load`）の VM が同じ文字列を指す。文字列は入れたあと変えず、消さない（項が指したままでよい。表も解放しない。名前の種類は辞書の識別子の数で頭打ち）。登録（探して無ければ足す）だけをロックで守り、読む側（`get_name()`）はロックしない。ロックは葉（持っている間に外へ呼び出さない）
+  - VC6 の `std::string` はコピーオンライトで参照カウントが非アトミックなので、複数の VM が表の文字列を同時にコピーすると競合する。そのため表に入れた文字列は、非 const の `begin()`（`_Freeze`）で**凍結**してある。凍結した文字列のコピーは深いコピーになり、参照カウントに触れない（`XSTRING` の `assign` が `_Refcnt < _FROZEN - 1` のときだけ共有する）。表の文字列を `const_cast` で書き換えたり、凍結を外したりしないこと（凍結の挙動は VC6 の `cl` で、凍結後の `refcnt`=255・コピーがバッファを共有しないことを実測した）
+  - **VC6 では `get_name()` の文字列をコピーするたびに確保（深いコピー）が起きる**（従来は参照カウントを増やすだけだった）。`CLocalVariable::Make` が `CVariable(name)` に名前をコピーするので、呼び出しごとに新しい局所変数を作る処理が遅くなる（10 個で +8〜9%、5 個で +0〜3%）。名前を保持せずに済む使い方（`const yaya::string_t &` のまま引数に渡す）は影響しない。新しい処理系（`std::string` がバッファを共有しない）では差が出ない
+  - 空の名前は表に入れず、`cell_empty_name`（空の定数）を指す（コンストラクタでロックを取らない）
+- 実行時の代償: literal を使う演算が 1 回ごとに `GetLiteralAnswer` の呼び出し 1 回ぶん遅くなる（算術・比較のマイクロ・ループで中央値 +1〜9%）。メモリ削減を優先して許容した
 - 多次元代入 `a[x][y] = v` はパース側（`parser1.cpp:CheckSubstSyntax`）と実行側（`CFunction::SubstToArray` → `FindUpperArrayOrder`）の両方で `]` を遡って処理している。配列序数まわりを変更する際は両方を揃える
   - 参照渡し `F(&a[x][y])` の書き戻し（`ExecFunctionWithArgs`）も同じ `SubstToArray` を使う。`FindFeedbackArrayOrder` で `&` が指す配列序数セルを求め、`RefreshUpperArrayOrder` で手前の次元を関数実行後の値に読み直してから渡す
 

@@ -303,11 +303,11 @@ void	CLogExCode::StructCellString(std::vector<CCell> *cellvector, yaya::string_t
 			formula += L"# " ;
 			break;
 		case F_TAG_INT:
-			tmpstr = L"(int)" + yaya::ws_lltoa(it->value_const().i_value) + L' ';
+			tmpstr = L"(int)" + yaya::ws_lltoa(it->literal_int()) + L' ';
 			formula += tmpstr;
 			break;
 		case F_TAG_DOUBLE:
-			tmpstr = L"(double)" + yaya::ws_ftoa(it->value_const().d_value) + L' ';
+			tmpstr = L"(double)" + yaya::ws_ftoa(it->literal_double()) + L' ';
 			formula += tmpstr;
 			break;
 		case F_TAG_STRING:
@@ -337,7 +337,7 @@ void	CLogExCode::StructCellString(std::vector<CCell> *cellvector, yaya::string_t
 			break;
 		case F_TAG_LOCALVARIABLE:
 			formula += L"(localvar)";
-			formula += it->name;
+			formula += it->get_name();
 			formula += L' ';
 			break;
 		default:

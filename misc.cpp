@@ -14,6 +14,7 @@
 #include <time.h>
 #include <string>
 #include <vector>
+#include <set>
 #if defined(POSIX)
 # include <stdio.h>
 # include <stdlib.h>
@@ -1577,3 +1578,74 @@ size_t	GetCurrentThreadStackLow(void)
 #endif
 }
 
+
+/* -----------------------------------------------------------------------
+ *  項の名前の文字列表（CellNameIntern）
+ *
+ *  CCellが名前の文字列を1個ずつ持たず、この表の文字列を指す。表はプロセス全体で1つ。
+ *  - 文字列は表に入れたあと変えず、消さない（CCellが指したままでよい。表そのものも解放しない）。
+ *  - 読む側（CCell::get_name）はロックしない。登録（探して無ければ足す）だけロックで守る。
+ *    ロックは葉（持っている間に外へ呼び出さない）。
+ *  - 複数のVMが同じ文字列を同時にコピーするので、VC6のstd::string（コピーオンライト、参照カウントが
+ *    非アトミック）がコピーでバッファを共有しないよう、入れた文字列は凍結する
+ *    （非constのbegin()が_Freezeを呼ぶ。凍結した文字列のコピーは深いコピーになる）。
+ *    新しい処理系のstd::stringはバッファを共有しないので、この呼び出しは何も起こさない。
+ * -----------------------------------------------------------------------
+ */
+const yaya::string_t cell_empty_name;
+
+#if defined(WIN32)
+namespace {
+	class CCellNameCS {
+	public:
+		CRITICAL_SECTION cs;
+		CCellNameCS(void) { ::InitializeCriticalSection(&cs); }
+		~CCellNameCS(void) { ::DeleteCriticalSection(&cs); }
+	};
+	CCellNameCS g_cell_name_cs;
+
+	class CCellNameLock {
+	public:
+		CCellNameLock(void) { ::EnterCriticalSection(&g_cell_name_cs.cs); }
+		~CCellNameLock(void) { ::LeaveCriticalSection(&g_cell_name_cs.cs); }
+	};
+}
+#elif defined(POSIX) && !defined(__EMSCRIPTEN__)
+namespace {
+	pthread_mutex_t g_cell_name_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+	class CCellNameLock {
+	public:
+		CCellNameLock(void) { pthread_mutex_lock(&g_cell_name_mutex); }
+		~CCellNameLock(void) { pthread_mutex_unlock(&g_cell_name_mutex); }
+	};
+}
+#else
+namespace {
+	class CCellNameLock {	// Emscriptenはスレッドを使わない
+	public:
+		CCellNameLock(void) { }
+	};
+}
+#endif
+
+const yaya::string_t *CellNameIntern(const yaya::string_t &name)
+{
+	if (name.empty())
+		return &cell_empty_name;
+
+	typedef std::set<yaya::string_t> CellNameSet;
+	static CellNameSet *pool = NULL;	// 解放しない（DLLの終了後にもCCellが残りうる）
+
+	CCellNameLock lock;
+	if (!pool)
+		pool = new CellNameSet;
+
+	CellNameSet::iterator it = pool->find(name);
+	if (it == pool->end()) {
+		yaya::string_t fresh(name.c_str(), name.size());	// 呼び出し元とバッファを共有しない
+		it = pool->insert(fresh).first;
+		const_cast<yaya::string_t&>(*it).begin();			// 凍結する（戻り値は使わない）
+	}
+	return &*it;
+}

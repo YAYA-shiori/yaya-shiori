@@ -226,7 +226,7 @@ char	CParser1::CheckFeedbackOperatorPos(CStatement& st, const yaya::string_t& di
 				st.cell()[i - 2].value_GetType() != F_TAG_COMMA)
 				||
 				(st.cell()[i - 1].value_GetType() != F_TAG_INT ||
-				st.cell()[i - 1].value_const().i_value != 0)
+				st.cell()[i - 1].literal_int() != 0)
 				||
 				(st.cell()[i + 1].value_GetType() != F_TAG_VARIABLE &&
 				st.cell()[i + 1].value_GetType() != F_TAG_LOCALVARIABLE)) {
@@ -372,7 +372,7 @@ char	CParser1::CheckCaseSyntax(CFunction &func)
 	bool casev = 0;
 	for(std::vector<CStatement>::iterator it2 = func.statement.begin(); it2 != func.statement.end(); it2++) {
 		if (it2->type == ST_FORMULA_SUBST) {
-			if (!wcsncmp(PREFIX_CASE_VAR, it2->cell()[0].name.c_str(),PREFIX_CASE_VAR_SIZE)) {
+			if (!wcsncmp(PREFIX_CASE_VAR, it2->cell()[0].get_name().c_str(),PREFIX_CASE_VAR_SIZE)) {
 				casev = 1;
 				continue;
 			}

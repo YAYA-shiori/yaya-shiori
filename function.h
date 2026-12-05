@@ -326,6 +326,7 @@ protected:
 	// GetFormulaAnswerÇÃï‚èïÅiìØÇ∂óùóRÇ≈ï™ÇØÇƒÇ†ÇÈÅj
 	void	ApplyBinaryOp(CExecFrame &fr, CCell& o_cell, int op, const CValue& lv, const CValue& rv, const CStatement& st);
 	void	SetIntAnswer(CExecFrame &fr, const CStatement& st, CCell& o_cell, int value);
+	const	CValue& GetLiteralAnswer(CExecFrame &fr, const CStatement& st, const CCell& cell);
 	void	ExecSystemFunctionNoArg(CExecFrame &fr, CCell& cell, CStatement& st, CLocalVariable& lvar);
 
 	ExecutionInBraceResult	ExecuteInBrace(CExecFrame &fr, size_t line, CLocalVariable& lvar, yaya::int_t type, int& exitcode, CSelecter* pUpperOutput, std::vector<CVecValue>* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr = NULL);

@@ -635,11 +635,11 @@ CValue	CSystemFunction::TOSTR(CSF_FUNCPARAM &p)
 			}
 		}
 		else if(p.pcellarg[i]->value_GetType() == F_TAG_LOCALVARIABLE) {
-			const CValue &var = p.lvar.GetValue(p.pcellarg[i]->name);
+			const CValue &var = p.lvar.GetValue(p.pcellarg[i]->get_name());
 
 			if(var.GetType() == F_TAG_ARRAY) {
 
-				yaya::string_t delimiter = p.lvar.GetDelimiter(p.pcellarg[i]->name);
+				yaya::string_t delimiter = p.lvar.GetDelimiter(p.pcellarg[i]->get_name());
 
 				if(delimiter.empty()) {
 					delimiter = VAR_DELIMITER;
@@ -3905,7 +3905,7 @@ CValue	CSystemFunction::ArraySize(CSF_FUNCPARAM &p)
 		if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 			delimiter = vm.variable().GetDelimiter(p.pcellarg[0]->index);
 		else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-			delimiter = p.lvar.GetDelimiter(p.pcellarg[0]->name);
+			delimiter = p.lvar.GetDelimiter(p.pcellarg[0]->get_name());
 
 		return CValue((yaya::int_t)SplitToMultiString(p.valuearg[0].s_value, NULL, delimiter));
 	}
@@ -3947,7 +3947,7 @@ CValue	CSystemFunction::SETDELIM(CSF_FUNCPARAM &p)
 	if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 		vm.variable().SetDelimiter(p.pcellarg[0]->index, delimiter->s_value);
 	else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-		p.lvar.SetDelimiter(p.pcellarg[0]->name, delimiter->s_value);
+		p.lvar.SetDelimiter(p.pcellarg[0]->get_name(), delimiter->s_value);
 	else {
 		vm.logger().Error(E_W, 11, L"SETDELIM", p.dicname, p.line);
 		SetError(11);
@@ -5899,7 +5899,7 @@ CValue	CSystemFunction::CVINT(CSF_FUNCPARAM &p)
 	if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 		vm.variable().SetValue(p.pcellarg[0]->index, p.arg.array()[0].GetValueInt());
 	else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-		p.lvar.SetValue(p.pcellarg[0]->name, CValue(p.arg.array()[0].GetValueInt()));
+		p.lvar.SetValue(p.pcellarg[0]->get_name(), CValue(p.arg.array()[0].GetValueInt()));
 	else {
 		vm.logger().Error(E_W, 11, L"CVINT", p.dicname, p.line);
 		SetError(11);
@@ -5923,7 +5923,7 @@ CValue	CSystemFunction::CVSTR(CSF_FUNCPARAM &p)
 	if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 		vm.variable().SetValue(p.pcellarg[0]->index, TOSTR(p));
 	else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-		p.lvar.SetValue(p.pcellarg[0]->name, TOSTR(p));
+		p.lvar.SetValue(p.pcellarg[0]->get_name(), TOSTR(p));
 	else {
 		vm.logger().Error(E_W, 11, L"CVSTR", p.dicname, p.line);
 		SetError(11);
@@ -5947,7 +5947,7 @@ CValue	CSystemFunction::CVREAL(CSF_FUNCPARAM &p)
 	if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 		vm.variable().SetValue(p.pcellarg[0]->index, p.arg.array()[0].GetValueDouble());
 	else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-		p.lvar.SetValue(p.pcellarg[0]->name, CValue(p.arg.array()[0].GetValueDouble()));
+		p.lvar.SetValue(p.pcellarg[0]->get_name(), CValue(p.arg.array()[0].GetValueDouble()));
 	else {
 		vm.logger().Error(E_W, 11, L"CVREAL", p.dicname, p.line);
 		SetError(11);
@@ -5981,7 +5981,7 @@ CValue	CSystemFunction::CVAUTO(CSF_FUNCPARAM &p)
 			vm.variable().SetValue(p.pcellarg[0]->index, ret);
 		}
 		else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE) {
-			p.lvar.SetValue(p.pcellarg[0]->name, CValue(ret));
+			p.lvar.SetValue(p.pcellarg[0]->get_name(), CValue(ret));
 		}
 		else {
 			vm.logger().Error(E_W, 11, L"CVAUTO", p.dicname, p.line);
@@ -5995,7 +5995,7 @@ CValue	CSystemFunction::CVAUTO(CSF_FUNCPARAM &p)
 			vm.variable().SetValue(p.pcellarg[0]->index, ret);
 		}
 		else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE) {
-			p.lvar.SetValue(p.pcellarg[0]->name, CValue(ret));
+			p.lvar.SetValue(p.pcellarg[0]->get_name(), CValue(ret));
 		}
 		else {
 			vm.logger().Error(E_W, 11, L"CVAUTO", p.dicname, p.line);
@@ -6037,7 +6037,7 @@ CValue	CSystemFunction::CVAUTOEX(CSF_FUNCPARAM &p)
 			vm.variable().SetValue(p.pcellarg[0]->index, ret);
 		}
 		else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE) {
-			p.lvar.SetValue(p.pcellarg[0]->name, CValue(ret));
+			p.lvar.SetValue(p.pcellarg[0]->get_name(), CValue(ret));
 		}
 		else {
 			vm.logger().Error(E_W, 11, L"CVAUTO", p.dicname, p.line);
@@ -6057,7 +6057,7 @@ CValue	CSystemFunction::CVAUTOEX(CSF_FUNCPARAM &p)
 			vm.variable().SetValue(p.pcellarg[0]->index, ret);
 		}
 		else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE) {
-			p.lvar.SetValue(p.pcellarg[0]->name, CValue(ret));
+			p.lvar.SetValue(p.pcellarg[0]->get_name(), CValue(ret));
 		}
 		else {
 			vm.logger().Error(E_W, 11, L"CVAUTO", p.dicname, p.line);
@@ -6280,7 +6280,7 @@ CValue	CSystemFunction::ANY(CSF_FUNCPARAM &p)
 		if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 			delimiter = vm.variable().GetDelimiter(p.pcellarg[0]->index);
 		else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-			delimiter = p.lvar.GetDelimiter(p.pcellarg[0]->name);
+			delimiter = p.lvar.GetDelimiter(p.pcellarg[0]->get_name());
 
 		std::vector<yaya::string_t>	s_array;
 		int	a_sz = static_cast<int>(SplitToMultiString(p.arg.array()[0].GetValueString(), &s_array, delimiter));
@@ -6915,7 +6915,7 @@ CValue	CSystemFunction::GETDELIM(CSF_FUNCPARAM &p)
 	if (p.pcellarg[0]->value_GetType() == F_TAG_VARIABLE)
 		delimiter = vm.variable().GetDelimiter(p.pcellarg[0]->index);
 	else if (p.pcellarg[0]->value_GetType() == F_TAG_LOCALVARIABLE)
-		delimiter = p.lvar.GetDelimiter(p.pcellarg[0]->name);
+		delimiter = p.lvar.GetDelimiter(p.pcellarg[0]->get_name());
 	else {
 		vm.logger().Error(E_W, 18, L"GETDELIM", p.dicname, p.line);
 		SetError(18);
@@ -10323,7 +10323,7 @@ CValue	CSystemFunction::LINT_GetFuncUsedBy(CSF_FUNCPARAM &p)
 	for ( std::vector<CStatement>::const_iterator s = it->statement.begin() ; s != it->statement.end() ; ++s ) {
 		for ( std::vector<CCell>::const_iterator c = s->cell().begin() ; c != s->cell().end() ; ++c ) {
 			if (F_TAG_ISFUNC(c->value_GetType())) {
-				name_set.insert(c->name);
+				name_set.insert(c->get_name());
 			}
 		}
 	}
@@ -10364,7 +10364,7 @@ CValue	CSystemFunction::LINT_GetUserDefFuncUsedBy(CSF_FUNCPARAM &p)
 	for ( std::vector<CStatement>::const_iterator s = it->statement.begin() ; s != it->statement.end() ; ++s ) {
 		for ( std::vector<CCell>::const_iterator c = s->cell().begin() ; c != s->cell().end() ; ++c ) {
 			if ( c->value_GetType() == F_TAG_USERFUNC ) {
-				name_set.insert(c->name);
+				name_set.insert(c->get_name());
 			}
 		}
 	}
@@ -10405,7 +10405,7 @@ CValue	CSystemFunction::LINT_GetGlobalVarUsedBy(CSF_FUNCPARAM &p)
 	for ( std::vector<CStatement>::const_iterator s = it->statement.begin() ; s != it->statement.end() ; ++s ) {
 		for ( std::vector<CCell>::const_iterator c = s->cell().begin() ; c != s->cell().end() ; ++c ) {
 			if ( c->value_GetType() == F_TAG_VARIABLE) {
-				name_set.insert(c->name);
+				name_set.insert(c->get_name());
 			}
 		}
 	}
@@ -10472,8 +10472,8 @@ CValue	CSystemFunction::LINT_GetLocalVarUsedBy(CSF_FUNCPARAM &p)
 					if ( is_let_target[i] != (pass == 1) ) {
 						continue;
 					}
-					if ( cells[i].value_GetType() == F_TAG_LOCALVARIABLE && ! LintIsInternalLocalVarName(cells[i].name) ) {
-						array.emplace_back(cells[i].name);
+					if ( cells[i].value_GetType() == F_TAG_LOCALVARIABLE && ! LintIsInternalLocalVarName(cells[i].get_name()) ) {
+						array.emplace_back(cells[i].get_name());
 						++value_count;
 					}
 				}
@@ -10585,7 +10585,7 @@ CValue	CSystemFunction::LINT_GetLocalVarLetted(CSF_FUNCPARAM &p)
 			for ( size_t c = 0 ; c < s->cell_size() ; c += 2 ) {
 				const CCell &v_cell = s->cell()[c];
 				if ( v_cell.value_GetType() == F_TAG_LOCALVARIABLE ) {
-					array.emplace_back(v_cell.name);
+					array.emplace_back(v_cell.get_name());
 					++value_count;
 				}
 			}
@@ -10597,8 +10597,8 @@ CValue	CSystemFunction::LINT_GetLocalVarLetted(CSF_FUNCPARAM &p)
 					continue;
 				}
 				const CCell &sid_0_cell = s->cell()[size_t(t)];
-				if ( sid_0_cell.value_GetType() == F_TAG_LOCALVARIABLE && ! LintIsInternalLocalVarName(sid_0_cell.name) ) {
-					array.emplace_back(sid_0_cell.name);
+				if ( sid_0_cell.value_GetType() == F_TAG_LOCALVARIABLE && ! LintIsInternalLocalVarName(sid_0_cell.get_name()) ) {
+					array.emplace_back(sid_0_cell.get_name());
 					++value_count;
 				}
 			}
@@ -10621,7 +10621,7 @@ CValue	CSystemFunction::LINT_GetLocalVarLetted(CSF_FUNCPARAM &p)
 static bool LintHasCaseVarCell(const CStatement &st)
 {
 	for ( std::vector<CCell>::const_iterator c = st.cell().begin() ; c != st.cell().end() ; ++c ) {
-		if ( c->value_GetType() == F_TAG_LOCALVARIABLE && LintIsInternalLocalVarName(c->name) ) {
+		if ( c->value_GetType() == F_TAG_LOCALVARIABLE && LintIsInternalLocalVarName(c->get_name()) ) {
 			return true;
 		}
 	}
@@ -10632,7 +10632,7 @@ static bool LintHasCaseVarCell(const CStatement &st)
 static bool LintIsCaseSubst(const CStatement &st)
 {
 	return st.type == ST_FORMULA_SUBST && st.cell_size() > 0 &&
-		st.cell()[0].value_GetType() == F_TAG_LOCALVARIABLE && LintIsInternalLocalVarName(st.cell()[0].name);
+		st.cell()[0].value_GetType() == F_TAG_LOCALVARIABLE && LintIsInternalLocalVarName(st.cell()[0].get_name());
 }
 
 // ステートメントの文脈名
@@ -10821,19 +10821,19 @@ CValue	CSystemFunction::LINT_GetVarRefs(CSF_FUNCPARAM &p)
 
 				switch ( cell.value_GetType() ) {
 				case F_TAG_LOCALVARIABLE:
-					if ( ! LintIsInternalLocalVarName(cell.name) ) {
-						array.emplace_back(LintMakeRef(L"var", L"local", cell.name, acc, line, block_stack.size(), context));
+					if ( ! LintIsInternalLocalVarName(cell.get_name()) ) {
+						array.emplace_back(LintMakeRef(L"var", L"local", cell.get_name(), acc, line, block_stack.size(), context));
 					}
 					break;
 				case F_TAG_VARIABLE:
-					array.emplace_back(LintMakeRef(L"var", L"global", cell.name, acc, line, block_stack.size(), context));
+					array.emplace_back(LintMakeRef(L"var", L"global", cell.get_name(), acc, line, block_stack.size(), context));
 					break;
 				case F_TAG_USERFUNC:
-					array.emplace_back(LintMakeRef(L"func", L"user", cell.name, L"call", line, block_stack.size(), context));
+					array.emplace_back(LintMakeRef(L"func", L"user", cell.get_name(), L"call", line, block_stack.size(), context));
 					break;
 				case F_TAG_SYSFUNC:
-					if ( cell.name.size() ) {
-						array.emplace_back(LintMakeRef(L"func", L"system", cell.name, L"call", line, block_stack.size(), context));
+					if ( cell.get_name().size() ) {
+						array.emplace_back(LintMakeRef(L"func", L"system", cell.get_name(), L"call", line, block_stack.size(), context));
 					}
 					break;
 				default:
