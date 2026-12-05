@@ -45,20 +45,6 @@
 # define YAYA_NOINLINE
 #endif
 
-// 関数の呼び出しのたびに作る _argv/_argc/_FUNC_NAME_ の名前（毎回文字列を作らないよう使い回す）
-static const yaya::string_t& ArgvName(void) {
-	static const yaya::string_t s(L"_argv");
-	return s;
-}
-static const yaya::string_t& ArgcName(void) {
-	static const yaya::string_t s(L"_argc");
-	return s;
-}
-static const yaya::string_t& FuncNameName(void) {
-	static const yaya::string_t s(L"_FUNC_NAME_");
-	return s;
-}
-
 CFunction::CFunction(CAyaVM& vmr, const yaya::string_t& n, const yaya::string_t& df, int lc) : pvm(&vmr), name(n), dicfilename(df), linecount(lc), dicfilename_fullpath(vmr.basis().ToFullPath(df)), framesize(0)
 {
 	statelenm1 = 0;
@@ -174,9 +160,10 @@ void	CFunction::ExecuteInto(ExecutionResult &result, const CValue &arg, CLocalVa
 
 	// _argv/_argc/_FUNC_NAME_を作成
 	// （名前は呼び出しのたびに作らず使い回す。_argvは配列の中身を共有するだけでコピーしない）
-	lvar.SetValue(ArgvName(), arg);
-	lvar.SetValue(ArgcName(), CValue((yaya::int_t)arg.array_size()));
-	lvar.SetValue(FuncNameName(), CValue(this->name));
+	// 名前はVMごとの文字列を使う（プロセス全体で共有する静的な文字列は、複数のVMが同時にコピーすると競合する）
+	lvar.SetValue(pvm->name_argv(), arg);
+	lvar.SetValue(pvm->name_argc(), CValue((yaya::int_t)arg.array_size()));
+	lvar.SetValue(pvm->name_funcname(), CValue(this->name));
 
 	// 実行
 	if (!pvm->call_limit().AddCall(name)) {

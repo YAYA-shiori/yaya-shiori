@@ -200,9 +200,13 @@ public:
 		}
 		return p ? p : new CExecFrame(n);
 	}
-	// 使い終わったフレームを返す。すでに1つ持っていれば捨てる
+	// 使い終わったフレームを返す。すでに1つ持っていれば捨てる。
+	// 項の数が CFRAMECACHE_MAX_CELLS を超える大きなフレームは取っておかない
+	// （配列リテラルで大きな表を作る関数を1回実行しただけで、項の数×24Bが残り続けるため。
+	// 　フレームの生成は項の数に比例するので、閾値は毎回実行される関数のどれよりも十分に大きくしてある）
+	enum { CFRAMECACHE_MAX_CELLS = 100000 };
 	void give(CExecFrame *p) {
-		if (m_idle) {
+		if (m_idle || p->size() > CFRAMECACHE_MAX_CELLS) {
 			delete p;
 		}
 		else {

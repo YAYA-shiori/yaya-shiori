@@ -201,7 +201,9 @@ CBasis::CBasis(CAyaVM &vmr) : vm(vmr)
  */
 void	CBasis::SetModuleName(const yaya::string_t &s,const yaya::char_t *trailer,const yaya::char_t *mode)
 {
-	modulename = s;
+	// 呼び出し元（aya5.cppの静的なmodulename）とバッファを共有しない。VC6のstd::stringはコピーオンライトで、
+	// 全VMが同じバッファを共有すると、VMの作成・破棄が別のスレッドで重なったときに参照カウントが壊れる
+	modulename = yaya::string_t(s.c_str(), s.size());
 	modename = mode;
 
 	if ( trailer ) {

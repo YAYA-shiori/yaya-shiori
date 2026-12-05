@@ -46,7 +46,7 @@
 	コンストラクタ
 -----------------------------------------------*/
 
-CAyaVM::CAyaVM() : m_active_call_limit(NULL), m_attention(0)
+CAyaVM::CAyaVM() : m_active_call_limit(NULL), m_attention(0), m_name_argv(L"_argv"), m_name_argc(L"_argc"), m_name_funcname(L"_FUNC_NAME_")
 {
 	memset(&rs_sysfunc64,  0, sizeof(rs_sysfunc64));
 	memset(&rs_internal64, 0, sizeof(rs_internal64));
@@ -57,7 +57,7 @@ CAyaVM::CAyaVM() : m_active_call_limit(NULL), m_attention(0)
 	shared_ptrをディープコピーする点に注意
 -----------------------------------------------*/
 
-CAyaVM::CAyaVM(CAyaVM &ovm) : m_active_call_limit(NULL), m_attention(0)
+CAyaVM::CAyaVM(CAyaVM &ovm) : m_active_call_limit(NULL), m_attention(0), m_name_argv(L"_argv"), m_name_argc(L"_argc"), m_name_funcname(L"_FUNC_NAME_")
 {
 	#define copy_new(name) yaya::shared_ptr_deep_copy(ovm.name,name);
 	copy_new(m_basis);

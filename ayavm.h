@@ -66,10 +66,22 @@ private:
 	CCallLimit*								m_active_call_limit;
 	volatile long							m_attention;	// 1なら文の境界でthread_attendを呼ぶ（ホストが待っている・中断された）
 
+	// 関数の呼び出しのたびに作る _argv/_argc/_FUNC_NAME_ の名前（毎回文字列を作らないよう使い回す）。
+	// VC6のstd::stringはコピーオンライトで、コピーのたびに参照カウントを（非アトミックに）増減するので、
+	// 実体（VM）をまたいで同じ文字列をコピーしないよう、VMごとに持つ。
+	// （multi_loadの複数のVMが別々のスレッドから同時に関数を呼んでも、参照カウントが壊れない）
+	yaya::string_t							m_name_argv;
+	yaya::string_t							m_name_argc;
+	yaya::string_t							m_name_funcname;
+
 public:
 	CAyaVM();
 	CAyaVM(CAyaVM &vm);
 	virtual ~CAyaVM() {}
+
+	const yaya::string_t &name_argv(void) const { return m_name_argv; }
+	const yaya::string_t &name_argc(void) const { return m_name_argc; }
+	const yaya::string_t &name_funcname(void) const { return m_name_funcname; }
 
 	CAyaVM* get_a_deep_copy();
 
