@@ -26,17 +26,15 @@ pwsh -NoProfile -File tests/doom/run_doom_bench.ps1 -Exe Release_EXE\yaya.exe -S
 
 `run_doom.ps1 -YayaDll <map 付きの yaya.dll>` で、ゴーストの `yaya.dll` を差し替えて測る。ワーカーの実フレームレートは、ゴーストに `OnDlProbe`（`DL_SEQ` と `GETTICKCOUNT()` をファイルへ書く）を一時的に足し、SSTP の `NOTIFY` で 2 回読むと出せる（2026-12-07 は tiles 9.3→32.9fps、balloon 8.4→31.3fps）。
 
-## 未実施の確認（2026-12-07 に PC を止めるため中断。最終版の作業ツリーで続きをやる）
+## 最終版での確認（2026-12-07 に実施。Tc608-11）
 
-最終版（演算エンジンの最適化一式）で済んでいるもの: Win32 Release EXE / Debug EXE の `run_edge`・`run_reg`・play の突き合わせ・`run_thread`（すべて基準版と一致 / ALL OK）、x64 Release の `run_edge`・`run_reg`（差分 0）、MinGW のビルド。それ以前の版（`SubstSimple` の複合代入より前）で通ったもの: 乱数の経路（種 1,2,3,12345）、`stack_guard`、DLL 側の試験（`dll_host` 4 モード、`run_multi_parse`）、x64 / MinGW の play の突き合わせ、SSP 上の計測。
+2026-12-07 に PC を止めるため中断していた確認を、最終版の作業ツリー（`330f107`。`Release\yaya.dll` などは最終のソースより後のビルド）で実施した。すべて通った。
 
-残り:
+- **x64 Release / x64 Debug / MinGW**: play の突き合わせが上の digest と一致（`AEF40053AC990EA6B637F8309AD28C5F lt=600`、`354EA4707CFFAC5F1B84BB588077065F lt=1200`）。`run_thread.ps1` は 3 構成とも 103/103 件で ALL OK。MinGW は Strawberry Perl 同梱の gcc 13.2 で `makefile.mingw32` の `exe` を作った。x64 Debug の play は 600 フレームで約 7 分
+- **DLL 側**（`Release\yaya.dll`）: `tests/thread/dll_host.c` の 4 モード（`unload` / `free` / `exit` / `log`）、`run_multi_parse.ps1`（6 条件とも 0/30 回失敗）、`tests/call/stack_guard.ps1`（3 通りとも PASS）
+- **乱数の経路**: 種 1, 2, 3, 12345 で、基準版（`f62887b`）と最終版の `run_reg.ps1 -Out` の出力が完全一致。`ayavm.cpp` の一時パッチは、リポジトリではなく作業用の写しに当てた MinGW 版の基準版と新版で比べた（VC6 ではない。比べているのは乱数の消費順序なので、同じコンパイラ同士で足りる）
+- **SSP 上**（`run_doom.ps1 -YayaDll Release\yaya.dll`、tiles / balloon 各 60 秒）: どちらも落ちず、ゴーストの `yaya_variable.cfg` と `yaya.dll` はバイト一致で復元された。balloon は Private が 60 秒で約 367MB から 376MB にじわっと上がるが、バルーン文字列を表すクラスの使い回しによるもので、いずれ一定になる想定内の挙動
+- **POSIX（Linux / macOS の CI）**: `posix-build.yml` が `9561194`（Tc608-11）で成功（clang の `std::swap`・`__attribute__((always_inline))`・`CVarTable` のビルドと、スモークテストも通った）
+- **リリース**: Tc608-11 として出した（`manifest.cpp` の `aya_version`、`aya5.rc`）
 
-1. **x64 Release / x64 Debug / MinGW の最終版で**: play の突き合わせ（上の digest と一致）と `run_thread.ps1`。x64 Release は `run_edge`・`run_reg` まで通っている。x64 Debug は遅い（play 600 フレームで数分）
-2. **最終版で再実行**（最終版の DLL = `Release\yaya.dll` を使う）: `tests/thread/dll_host.c` の 4 モード、`run_multi_parse.ps1 -Dll Release\yaya.dll`、`tests/call/stack_guard.ps1`
-3. **乱数の経路を最終版で**: `ayavm.cpp` の `CAyaVM::load` に `getenv("YAYA_TEST_SEED")` の一時パッチを入れて基準版（HEAD に同じパッチ）と `run_reg.ps1 -Out` の出力を種 1,2,3,12345 で比べる（`tests/call/README.md` の「乱数の経路」）。**検証後にパッチを必ず外す**
-4. **SSP 上**: 最終版の `yaya.dll` で `run_doom.ps1`（tiles / balloon）を取り直す
-5. **POSIX（Linux / macOS の CI）**: 未確認。コミットを push したあと `gh workflow run posix-build.yml --ref 600`。clang で `std::swap`・`__attribute__((always_inline))`・`CVarTable` のビルドを確かめる
-6. リリースする場合は、版数を上げる（`manifest.cpp` の `aya_version`、`aya5.rc`）。今回のコミットでは上げていない
-
-基準版の `yaya.exe` が要るときは、HEAD の1つ前（`f62887b`）を `git stash` か `git worktree` でビルドする。
+基準版の `yaya.exe` が要るときは、`f62887b`（この最適化の1つ前）を `git stash` か `git worktree` でビルドする。
