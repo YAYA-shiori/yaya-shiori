@@ -1,0 +1,100 @@
+// ssp_doom の辞書（ゴースト側）に足して、yaya.exe の EVAL モードで 1 フレームの計算を測る・結果を比べるための辞書。
+//   BenchFrames(n)  : P_Ticker×2 + R_RenderPlayerView + DlBuildTiles + DlStatus を n 回。1 フレームの ms と、画面配列・フレーム文字列の digest
+//   BenchPhases(n)  : 上の各段の ms（tick / render / build / status）
+//   BenchPlay(n)    : キー入力（KeyPress）を与えながら n フレーム。タイル版とバルーン版の両方の文字列を作り、digest だけ返す（決定的。基準版と比べる）
+// 使い方は run_doom_bench.ps1 と README.md
+load
+{
+}
+unload
+{
+}
+request
+{
+	'!! ' + EVAL(SUBSTR(_argv[0], 3, STRLEN(_argv[0])))
+}
+
+BenchFrames
+{
+	_n = TOINT(_argv[0])
+	_ms = 0
+	_i = 0
+	_b = 0
+	_len = 0
+	_h = 0
+	_j = 0
+	_chk = ''
+	_bmin = -1
+	for _b = 0; _b < _n; _b += 20 {
+		_t0 = GETTICKCOUNT()
+		for _i = 0; _i < 20; _i++ {
+			_r = P_Ticker()
+			_r = P_Ticker()
+			_r = R_RenderPlayerView()
+			_s = DlBuildTiles()
+			_len += STRLEN(_s)
+			_r = DlStatus()
+		}
+		_bt = GETTICKCOUNT() - _t0
+		_ms += _bt
+		if _bmin < 0 || _bt < _bmin { _bmin = _bt }
+		_h = 0
+		for _j = 0; _j < ARRAYSIZE(DB); _j++ { _h = (_h * 31 + DB[_j]) % 1000000007 }
+		_chk += _h + ';' + STRDIGEST(_s, 'md5') + ';'
+	}
+	'ms=' + _ms + ' per_frame_ms=' + TOSTR(_ms * 1.0 / _n) + ' best_block_per_frame=' + TOSTR(_bmin * 1.0 / 20) + ' len=' + _len + ' chk=' + STRDIGEST(_chk, 'md5') + ' ' + _h
+}
+
+BenchPhases
+{
+	_n = TOINT(_argv[0])
+	_a = 0
+	_b = 0
+	_c = 0
+	_d = 0
+	_i = 0
+	for _i = 0; _i < _n; _i++ {
+		_t = GETTICKCOUNT()
+		_r = P_Ticker()
+		_r = P_Ticker()
+		_a += GETTICKCOUNT() - _t
+		_t = GETTICKCOUNT()
+		_r = R_RenderPlayerView()
+		_b += GETTICKCOUNT() - _t
+		_t = GETTICKCOUNT()
+		_s = DlBuildTiles()
+		_c += GETTICKCOUNT() - _t
+		_t = GETTICKCOUNT()
+		_r = DlStatus()
+		_d += GETTICKCOUNT() - _t
+	}
+	'tick=' + TOSTR(_a * 1.0 / _n) + ' render=' + TOSTR(_b * 1.0 / _n) + ' build=' + TOSTR(_c * 1.0 / _n) + ' status=' + TOSTR(_d * 1.0 / _n)
+}
+
+BenchPlay
+{
+	_n = TOINT(_argv[0])
+	_keys = SPLIT('w,w,e,space,w,q,space,d,w,f,space,a,w,e,s,space', ',')
+	_chk = ''
+	_h = 0
+	_i = 0
+	_j = 0
+	for _i = 0; _i < _n; _i++ {
+		_k = _keys[(_i / 6 + _i / 17) % 16]
+		_r = KeyPress(_k, 1, '')
+		if _i % 11 == 0 { _r = KeyPress('w', 2, '') }
+		_r = P_Ticker()
+		_r = P_Ticker()
+		_r = R_RenderPlayerView()
+		_s = DlBuildTiles()
+		_s2 = DlBuildBalloon()
+		_r = DlStatus()
+		_r = S_TakeScript()
+		if _i % 20 == 19 {
+			_h = 0
+			for _j = 0; _j < ARRAYSIZE(DB); _j++ { _h = (_h * 31 + DB[_j]) % 1000000007 }
+			_chk += _h + ';' + STRDIGEST(_s, 'md5') + ';' + STRDIGEST(_s2, 'md5') + ';' + LEVELTIME + ';'
+		}
+	}
+	STRDIGEST(_chk, 'md5') + ' lt=' + LEVELTIME + ' h=' + _h
+}

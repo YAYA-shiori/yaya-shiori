@@ -1,0 +1,849 @@
+// 配列・ハッシュの要素の読み書きの回帰試験（序数の型、範囲外、範囲指定、入れ子、watcher、デリミタなど）。
+// 出力は run_edge.ps1 で変更の前後を比べる
+load
+{
+}
+
+unload
+{
+}
+
+request
+{
+	'!! ' + EVAL(SUBSTR(_argv[0], 3, STRLEN(_argv[0])))
+}
+
+// 値を「型:値」の文字列にする（VOID と空文字列と 0 を区別するため）
+E.S
+{
+	_v = _argv[0]
+	_t = GETTYPE(_v)
+	if _t == 4 { return 'A[' + E.J(_v) + ']' }
+	_t + ':' + _v
+}
+
+E.J
+{
+	_s = ''
+	foreach _argv; _v {
+		_s += E.S(_v) + '/'
+	}
+	_s
+}
+
+// ---- 汎用配列の読み取り ----
+E.RdInt
+{
+	_a = (10, 20, 30)
+	E.S(_a[0]) + '|' + E.S(_a[2]) + '|' + E.S(_a[3]) + '|' + E.S(_a[-1]) + '|' + E.S(_a[100])
+}
+
+E.RdIdxVar
+{
+	_a = (10, 20, 30)
+	_i = 1
+	_j = 2
+	E.S(_a[_i]) + '|' + E.S(_a[_i + _j]) + '|' + E.S(_a[_a[0] / 10])
+}
+
+E.RdBig
+{
+	_a = (10, 20, 30)
+	_b = 4294967296
+	E.S(_a[_b]) + '|' + E.S(_a[_b + 1]) + '|' + E.S(_a[2147483648]) + '|' + E.S(_a[9223372036854775807])
+}
+
+E.RdDbl
+{
+	_a = (10, 20, 30)
+	_d = 1.5
+	E.S(_a[_d]) + '|' + E.S(_a[2.0]) + '|' + E.S(_a[-0.5]) + '|' + E.S(_a[7.9])
+}
+
+E.RdStrIdx
+{
+	_a = (10, 20, 30)
+	_k = '2'
+	_x = 'x'
+	E.S(_a[_k]) + '|' + E.S(_a[_x]) + '|' + E.S(_a['']) + '|' + E.S(_a['1'])
+}
+
+E.RdRange
+{
+	_a = (10, 20, 30, 40)
+	E.S(_a[1, 2]) + '|' + E.S(_a[2, 1]) + '|' + E.S(_a[3, 9]) + '|' + E.S(_a[9, 10]) + '|' + E.S(_a[0, 0])
+}
+
+E.RdArrOrder
+{
+	_a = (10, 20, 30, 40)
+	_o = (1, 2)
+	_p = (2)
+	E.S(_a[_o]) + '|' + E.S(_a[_p])
+}
+
+E.RdVoid
+{
+	E.S(_nothing[0]) + '|' + E.S(_nothing[1]) + '|' + E.S(_nothing[-1]) + '|' + E.S(_nothing[1, 2]) + '|' + E.S(_nothing['k'])
+}
+
+E.RdInt2
+{
+	_i = 5
+	_d = 2.5
+	E.S(_i[0]) + '|' + E.S(_i[1]) + '|' + E.S(_i[0, 1]) + '|' + E.S(_d[0]) + '|' + E.S(_d[1])
+}
+
+E.RdStr
+{
+	_s = 'a,b,c'
+	E.S(_s[0]) + '|' + E.S(_s[2]) + '|' + E.S(_s[3]) + '|' + E.S(_s[1, 2]) + '|' + E.S(_s[-1])
+}
+
+E.RdStrDelim
+{
+	_s = 'a/b/c'
+	_d = SETDELIM(_s, '/')
+	E.S(_s[0]) + '|' + E.S(_s[2]) + '|' + E.S(_s[3])
+}
+
+E.RdNested
+{
+	_a = IARRAY
+	_a[0] = IARRAY
+	_a[0][0] = 5
+	_a[0][1] = 6
+	_a[1] = 7
+	E.S(_a[0][1]) + '|' + E.S(_a[0][5]) + '|' + E.S(_a[1]) + '|' + E.S(_a[1][0]) + '|' + E.S(_a[2][0]) + '|' + E.S(_a[0])
+}
+
+// ---- ハッシュ ----
+E.Hash
+{
+	_h = IHASH
+	_h[1] = 'a'
+	_h['k'] = 'b'
+	_h[2.5] = 'c'
+	_h[''] = 'e'
+	_i = 1
+	_k = 'k'
+	E.S(_h[1]) + '|' + E.S(_h[_i]) + '|' + E.S(_h['k']) + '|' + E.S(_h[_k]) + '|' + E.S(_h[2.5]) + '|' + E.S(_h['']) + '|' + E.S(_h[3]) + '|' + E.S(_h['zz']) + '|' + E.S(_h[1.0]) + '|' + E.S(_h['1'])
+}
+
+E.HashRange
+{
+	_h = IHASH
+	_h[1] = 'a'
+	E.S(_h[1, 2]) + '|' + E.S(_h[0, 0])
+}
+
+E.HashWrite
+{
+	_h = IHASH
+	_h[1] = 'a'
+	_h[1] = 'b'
+	_h['x'] = (1, 2, 3)
+	_h['y'] = IARRAY
+	_h['y'][0] = 9
+	_n = 0
+	foreach _h; _v { _n += 1 }
+	E.S(_h[1]) + '|' + E.S(_h['x']) + '|' + E.S(_h['y']) + '|' + _n
+}
+
+E.HashCompound
+{
+	_h = IHASH
+	_h['n'] = 5
+	_h['n'] += 3
+	_h['m'] += 3
+	_h['s'] = 'ab'
+	_h['s'] += 'cd'
+	_h['n'] *= 2
+	E.S(_h['n']) + '|' + E.S(_h['m']) + '|' + E.S(_h['s'])
+}
+
+// ---- 書き込み ----
+E.WrInt
+{
+	_a = (10, 20, 30)
+	_a[1] = 99
+	_a[0] = 'x'
+	_a[2] = 1.5
+	E.J(_a)
+}
+
+E.WrPad
+{
+	_a = (10, 20, 30)
+	_a[5] = 7
+	_b = (1)
+	_b[3] = 'z'
+	E.J(_a) + '|' + E.J(_b)
+}
+
+E.WrBigIdx
+{
+	_a = (10, 20, 30)
+	_a[4294967296] = 5
+	_b = (10, 20, 30)
+	_b[2147483647 * 4] = 5
+	E.J(_a) + '|' + E.J(_b)
+}
+
+E.WrNeg
+{
+	_a = (10, 20, 30)
+	_a[-1] = 5
+	E.J(_a)
+}
+
+E.WrDbl
+{
+	_a = (10, 20, 30)
+	_a[1.7] = 'd'
+	_a[2.0] = 'e'
+	E.J(_a)
+}
+
+E.WrStrIdx
+{
+	_a = (10, 20, 30)
+	_a['1'] = 'q'
+	_a['x'] = 'r'
+	E.J(_a)
+}
+
+E.WrRange
+{
+	_a = (10, 20, 30, 40)
+	_a[1, 2] = 99
+	_b = (10, 20, 30, 40)
+	_b[1, 2] = (7, 8, 9)
+	_c = (10, 20, 30, 40)
+	_c[2, 9] = 1
+	E.J(_a) + '|' + E.J(_b) + '|' + E.J(_c)
+}
+
+E.WrSpread
+{
+	_a = (1, 2, 3)
+	_a[1] = (8, 9)
+	_b = (1, 2, 3)
+	_b[5] = (8, 9)
+	_c = (1, 2, 3)
+	_c[0] = (7, 8, 9)
+	E.J(_a) + '|' + E.J(_b) + '|' + E.J(_c)
+}
+
+E.WrElemArray
+{
+	_a = IARRAY
+	_a[0] = IARRAY
+	_a[0][0] = 1
+	_a[0][1] = 2
+	_a[0] = (5, 6)
+	_h = IHASH
+	_h['k'] = 1
+	_a[1] = _h
+	_a[1] = 3
+	E.S(_a[0]) + '|' + E.S(_a[1]) + '|' + E.S(_a)
+}
+
+E.WrNested
+{
+	_a = IARRAY
+	_a[0] = IARRAY
+	_a[0][0] = 1
+	_a[0][3] = 4
+	_a[0][1] += 5
+	_a[0][0] += 5
+	E.J(_a[0]) + '|' + E.S(_a)
+}
+
+E.WrVoid
+{
+	_n[2] = 5
+	_m['k'] = 5
+	_o[0] = 1
+	E.S(_n) + '|' + E.S(_m) + '|' + E.S(_o)
+}
+
+E.WrInt2
+{
+	_i = 5
+	_i[1] = 7
+	_s = 'abc'
+	_s[2] = 'z'
+	_t = 'a,b,c'
+	_t[1] = 'X'
+	_t[4] = 'Y'
+	E.S(_i) + '|' + E.S(_s) + '|' + E.S(_t)
+}
+
+E.WrStrDelim
+{
+	_t = 'a/b/c'
+	_d = SETDELIM(_t, '/')
+	_t[1] = 'X'
+	_t[4] = 'Y'
+	E.S(_t)
+}
+
+E.Compound
+{
+	_a = (10, 20, 30)
+	_a[1] += 5
+	_a[0] -= 3
+	_a[2] *= 2
+	_a[0] /= 2
+	_a[1] %= 7
+	_a[7] += 5
+	_a[8] -= 5
+	_a[9] *= 5
+	_b = IARRAY
+	_b[0] += 'x'
+	_b[2] += 3
+	E.J(_a) + '|' + E.J(_b)
+}
+
+E.CommaEq
+{
+	_a = (1, 2)
+	_a ,= 3
+	_a[1] ,= 9
+	_b = IARRAY
+	_b ,= 1
+	_b ,= (2, 3)
+	E.J(_a) + '|' + E.J(_b)
+}
+
+E.IdxSideEffect
+{
+	_a = (10, 20, 30)
+	_i = 0
+	_a[_i++] = 1
+	_a[_i++] = 2
+	E.J(_a) + '|' + _i
+}
+
+E.IdxFunc
+{
+	_a = (10, 20, 30)
+	_a[E.Two()] = 'two'
+	E.S(_a[E.Two()]) + '|' + E.J(_a)
+}
+
+E.Two
+{
+	2
+}
+
+// ---- 共有（コピーオンライト） ----
+E.Cow
+{
+	_a = (1, 2, 3)
+	_b = _a
+	_b[1] = 99
+	_c = _a
+	_c[0] += 5
+	_h = IHASH
+	_h['k'] = 1
+	_g = _h
+	_g['k'] = 2
+	_g['n'] = 3
+	E.J(_a) + '|' + E.J(_b) + '|' + E.J(_c) + '|' + E.S(_h['k']) + E.S(_h['n']) + '|' + E.S(_g['k']) + E.S(_g['n'])
+}
+
+E.CowArg
+{
+	_a = (1, 2, 3)
+	_r = E.Mut(_a)
+	E.J(_a) + '|' + _r
+}
+
+E.Mut
+{
+	_argv[1] = 77
+	_x = _argv
+	_x[0] = 55
+	E.J(_x)
+}
+
+E.CowNested
+{
+	_a = IARRAY
+	_a[0] = (1, 2)
+	_b = _a
+	_b[0][0] = 9
+	_c = _a[0]
+	_c[1] = 8
+	E.S(_a) + '|' + E.S(_b) + '|' + E.S(_c)
+}
+
+// ---- グローバル変数 ----
+E.Glob
+{
+	EG.a = (1, 2, 3)
+	EG.a[1] = 20
+	EG.a[5] = 50
+	EG.a[0] += 1
+	EG.h = IHASH
+	EG.h['x'] = 1
+	EG.h['x'] += 4
+	EG.h[3] = 'three'
+	_r = E.J(EG.a) + '|' + E.S(EG.h['x']) + '|' + E.S(EG.h[3]) + '|' + E.S(EG.a[5]) + '|' + E.S(EG.a[4]) + '|' + E.S(EG.a[9])
+	EG.v[3] = 4
+	_r + '|' + E.S(EG.v)
+}
+
+E.GlobErase
+{
+	EG.e = (1, 2, 3)
+	_d = ERASEVAR('EG.e')
+	_r = E.S(EG.e[0])
+	EG.e[1] = 5
+	_r + '|' + E.S(EG.e)
+}
+
+// ---- watcher / setter / destorier ----
+E.WSet
+{
+	EW.log += 'set:' + _argv[1] + ';'
+	_argv[1]
+}
+
+E.WGet
+{
+	EW.log += 'get;'
+	_argv[1]
+}
+
+E.Watch
+{
+	EW.log = ''
+	EW.a = (1, 2, 3)
+	_r1 = FUNCDECL_WRITE('EW.a', 'E.WSet')
+	EW.a[1] = 20
+	_x = EW.a[1]
+	EW.a[0] += 5
+	_r2 = FUNCDECL_READ('EW.a', 'E.WGet')
+	_y = EW.a[2]
+	EW.a[2] = 33
+	_r3 = FUNCDECL_WRITE('EW.a', '')
+	_r4 = FUNCDECL_READ('EW.a', '')
+	EW.a[1] = 21
+	E.J(EW.a) + '|' + EW.log + '|' + E.S(_x) + E.S(_y)
+}
+
+E.WatchHash
+{
+	EW.log = ''
+	EW.h = IHASH
+	EW.h['k'] = 1
+	_r1 = FUNCDECL_WRITE('EW.h', 'E.WSet')
+	_r2 = FUNCDECL_READ('EW.h', 'E.WGet')
+	EW.h['k'] = 2
+	_x = EW.h['k']
+	_y = EW.h['zz']
+	EW.h['k'] += 1
+	_r3 = FUNCDECL_WRITE('EW.h', '')
+	_r4 = FUNCDECL_READ('EW.h', '')
+	E.S(EW.h['k']) + '|' + EW.log + '|' + E.S(_x) + E.S(_y)
+}
+
+// ---- &引数（書き戻し） ----
+E.Inc
+{
+	_argv[0] += 1
+	_argv[0]
+}
+
+E.Fb
+{
+	_a = (10, 20, 30)
+	_i = 1
+	_d = E.Inc(&_a[_i])
+	_d = E.Inc(&_a[0])
+	_h = IHASH
+	_h['k'] = 5
+	_d = E.Inc(&_h['k'])
+	_d = E.Inc(&_h['new'])
+	_n = IARRAY
+	_n[0] = (1, 2)
+	_d = E.Inc(&_n[0][1])
+	E.J(_a) + '|' + E.S(_h['k']) + E.S(_h['new']) + '|' + E.S(_n)
+}
+
+E.FbOut
+{
+	_a = (10, 20, 30)
+	_d = E.Inc(&_a[5])
+	E.J(_a)
+}
+
+// ---- 配列を扱う別の経路 ----
+E.Mix
+{
+	_a = (3, 1, 2)
+	_b = (_a[0], _a[1], _a[2], _a[3])
+	_c = _a[_a[1]] + _a[_a[2]]
+	_a[_a[1]] = _a[_a[2]] + 100
+	E.J(_b) + '|' + _c + '|' + E.J(_a)
+}
+
+E.LoopRw
+{
+	_a = IARRAY
+	for _i = 0; _i < 20; _i++ {
+		_a[_i] = _i * _i
+	}
+	_s = 0
+	for _i = 0; _i < 20; _i++ {
+		_s += _a[_i]
+		_a[_i] += 1
+	}
+	_s + '|' + E.J(_a)
+}
+
+E.LoopHash
+{
+	_h = IHASH
+	for _i = 0; _i < 10; _i++ {
+		_h[_i] = _i
+		_h['k' + _i] = _i * 2
+	}
+	_s = 0
+	for _i = 0; _i < 10; _i++ {
+		_s += _h[_i] + _h['k' + _i]
+	}
+	_s
+}
+
+E.Cond
+{
+	_a = (0, 1, 2)
+	_r = ''
+	if _a[0] { _r += 'z' }
+	if _a[1] { _r += 'o' }
+	if _a[9] { _r += 'n' }
+	if _a[0] == 0 { _r += 'e' }
+	if _a[9] == '' { _r += 'v' }
+	_r
+}
+
+E.SwitchIdx
+{
+	_a = (5, 6, 7)
+	_i = 1
+	_r = ''
+	switch _a[_i] {
+		_r += 'six'
+		_r += 'seven'
+	}
+	_r
+}
+
+E.ArrFuncArg
+{
+	_a = (1, 2, 3)
+	_r = E.J(_a[1], _a[2]) + '|' + E.J(_a) + '|' + E.J(_a[0, 1])
+	_r
+}
+
+E.Reflect
+{
+	_a = (1, 2, 3)
+	_b = _a[1]
+	_c = _a[7]
+	_d = (_a[0], _a[7], _a[1])
+	E.S(_b) + '|' + E.S(_c) + '|' + E.S(_d) + '|' + ARRAYSIZE(_d)
+}
+
+// ---- 整数同士の二項演算（境界）----
+E.IntOps
+{
+	_a = 7
+	_b = 2
+	_z = 0
+	_m = -1
+	_min = -9223372036854775807 - 1
+	_max = 9223372036854775807
+	_r = E.S(_a + _b) + '|' + E.S(_a - _b) + '|' + E.S(_a * _b) + '|' + E.S(_a / _b) + '|' + E.S(_a % _b)
+	_r += '|' + E.S(_a / _z) + '|' + E.S(_a % _z) + '|' + E.S(_a / _m) + '|' + E.S(_a % _m)
+	_r += '|' + E.S(_min / _m) + '|' + E.S(_min % _m) + '|' + E.S(_max + 1) + '|' + E.S(_min - 1) + '|' + E.S(_max * 2)
+	_r += '|' + E.S(-7 / 2) + '|' + E.S(-7 % 2) + '|' + E.S(7 / -2) + '|' + E.S(7 % -2)
+	_r
+}
+
+E.IntCmp
+{
+	_a = 3
+	_b = 5
+	_r = E.S(_a == _b) + E.S(_a != _b) + E.S(_a < _b) + E.S(_a > _b) + E.S(_a <= _b) + E.S(_a >= _b)
+	_r += '|' + E.S(_a == _a) + E.S(_a != _a) + E.S(_a < _a) + E.S(_a > _a) + E.S(_a <= _a) + E.S(_a >= _a)
+	_r += '|' + E.S(-1 < 1) + E.S(-9223372036854775807 < 9223372036854775807)
+	_r
+}
+
+E.MixOps
+{
+	_i = 3
+	_d = 1.5
+	_s = '4'
+	_v = _none
+	_r = E.S(_i + _d) + '|' + E.S(_i + _s) + '|' + E.S(_i + _v) + '|' + E.S(_v + _v) + '|' + E.S(_i * _d) + '|' + E.S(_i / _d) + '|' + E.S(_i % _d)
+	_r += '|' + E.S(_i == _d) + E.S(_i == _s) + E.S(_i == _v) + E.S(_i < _s) + E.S(_i > _d)
+	_r += '|' + E.S(_s + _s) + '|' + E.S(_s * _s) + '|' + E.S(_i - _s)
+	_r
+}
+
+E.IntResultReuse
+{
+	_r = ''
+	for _k = 0; _k < 5; _k++ {
+		_x = _k * _k + 1
+		_y = _k == 2
+		_z = _x / (_k - 1)
+		_r += _x + ',' + _y + ',' + _z + ';'
+	}
+	_r
+}
+
+// ---- 文字列の連結（項の一時値の文字列を使い回す経路。共有した値が壊れないこと）----
+E.StrCat
+{
+	_a = 'ab'
+	_b = 'cd'
+	_r = ''
+	for _k = 0; _k < 4; _k++ {
+		_s = _a + _b + _a + _k
+		_t = _s + _s
+		_u = _a + _b
+		_u += 'X'
+		_v = _u
+		_r += _s + '/' + _t + '/' + _u + '/' + _v + ';'
+		_a = _a + _k
+	}
+	_r
+}
+
+E.StrCatShare
+{
+	_a = 'ab'
+	_b = 'cd'
+	_all = IARRAY
+	_h = IHASH
+	_keep = ''
+	for _k = 0; _k < 6; _k++ {
+		_x = _a + _b
+		_all ,= _x
+		_h[_k] = _a + _b + _a
+		if _k == 2 { _keep = _x }
+		_a = _a + 'z'
+		_b = _x + _b
+	}
+	E.J(_all) + '|' + _keep + '|' + E.S(_h[0]) + E.S(_h[3]) + E.S(_h[5])
+}
+
+E.StrCatFn
+{
+	_r = ''
+	for _k = 0; _k < 3; _k++ {
+		_r += E.Cat2('x' + _k, 'y') + E.Cat2('p', 'q' + _k) + ';'
+	}
+	_r
+}
+
+E.Cat2
+{
+	_argv[0] + _argv[1] + _argv[0] + _argv[1]
+}
+
+E.StrCatMix
+{
+	_a = 'a'
+	_e = ''
+	_i = 5
+	_v = _none
+	'[' + _a + _e + ']' + '[' + _e + _e + ']' + '[' + _a + _i + _a + ']' + '[' + _a + _v + _a + ']' + _e + _e + _a
+}
+
+// ---- 単純な代入（= の右辺がリテラル・変数・演算結果・関数）----
+E.Assign
+{
+	EA.a = 5
+	EA.b = EA.a
+	_l = EA.b
+	_m = _l
+	_n = _nothing
+	_c = _d = 3
+	EA.arr = (1, 2, 3)
+	EA.arr2 = EA.arr
+	EA.arr2[0] = 9
+	_o = EA.arr2
+	_o[1] = 8
+	_h = IHASH
+	_h['k'] = 1
+	_g = _h
+	_g['k'] = 2
+	EA.str = 'abc'
+	EA.str2 = EA.str
+	EA.str2 += 'd'
+	_x = 4
+	_x = _x
+	_y = _x + 1
+	_z = E.Two()
+	_w = E.Two
+	_q = 1.5
+	_q = _q * 2
+	_e = ERASEVAR('EA.a')
+	EA.a = 7
+	EA.new1 = EA.new2
+	E.S(EA.a) + '|' + E.S(EA.b) + '|' + E.S(_l) + E.S(_m) + E.S(_n) + '|' + E.S(_c) + E.S(_d) + '|' + E.J(EA.arr) + E.J(EA.arr2) + E.J(_o) + '|' + E.S(_h['k']) + E.S(_g['k']) + '|' + EA.str + EA.str2 + '|' + E.S(_x) + E.S(_y) + E.S(_z) + E.S(_w) + E.S(_q) + '|' + E.S(EA.new1)
+}
+
+E.AssignSetter
+{
+	EW.log = ''
+	EW.s = 1
+	_r1 = FUNCDECL_WRITE('EW.s', 'E.WSet')
+	EW.s = 2
+	_l = 5
+	EW.s = _l
+	EW.s = _l + 1
+	EW.s = E.Two()
+	_r2 = FUNCDECL_WRITE('EW.s', '')
+	EW.s = 9
+	E.S(EW.s) + '|' + EW.log
+}
+
+E.AssignWatchRhs
+{
+	EW.log = ''
+	EW.w = 3
+	_r1 = FUNCDECL_READ('EW.w', 'E.WGet')
+	_a = EW.w
+	EW.t = EW.w
+	_b = _a
+	_r2 = FUNCDECL_READ('EW.w', '')
+	_c = EW.w
+	E.S(_a) + E.S(_b) + E.S(_c) + E.S(EW.t) + '|' + EW.log
+}
+
+E.AssignSelfReplace
+{
+	_a = (1, 2, 3)
+	_a = _a
+	_b = _a
+	_a = 5
+	_a = _b
+	_b[0] = 99
+	_s = 'x'
+	_s = _s + _s
+	_s = _s
+	E.J(_a) + '|' + E.J(_b) + '|' + _s
+}
+
+// ---- 変数への複合代入（+= -= *= /= %= の各対象の型・右辺の形）----
+E.CompoundVar
+{
+	_i = 10
+	_i += 5
+	_i -= 3
+	_i *= 4
+	_i /= 5
+	_i %= 7
+	_z = 0
+	_j = 9
+	_j /= _z
+	_j %= _z
+	_k = 7
+	_k /= -1
+	_m = -9223372036854775807 - 1
+	_m /= -1
+	_d = 1.5
+	_d += 1
+	_d *= 3
+	_d -= 0.25
+	_d /= 2
+	_s = 'ab'
+	_s += 'cd'
+	_s += 5
+	_s -= 1
+	_t = '12'
+	_t *= 3
+	_a = (1, 2, 3)
+	_a += 10
+	_a *= 2
+	_a -= (1, 2)
+	_b = (1, 2)
+	_b += (3, 4)
+	_n = _none
+	_n += 5
+	_o = _none2
+	_o -= 5
+	_p = 3
+	_p += _p
+	_p *= _p
+	_q = 4
+	_q += E.Two()
+	_r = 6
+	_r += E.Two
+	_u = 2
+	_u += _i * _j
+	E.S(_i) + '|' + E.S(_j) + '|' + E.S(_k) + '|' + E.S(_m) + '|' + E.S(_d) + '|' + E.S(_s) + '|' + E.S(_t) + '|' + E.S(_a) + '|' + E.S(_b) + '|' + E.S(_n) + '|' + E.S(_o) + '|' + E.S(_p) + '|' + E.S(_q) + '|' + E.S(_r) + '|' + E.S(_u)
+}
+
+E.CompoundHash
+{
+	_h = IHASH
+	_h['a'] = 1
+	_h += 5
+	_g = IHASH
+	_g['a'] = 1
+	_g -= 1
+	_g *= 2
+	_x = 3
+	_x += _h
+	E.S(_h) + '|' + E.S(_g) + '|' + E.S(_x)
+}
+
+E.CompoundGlobal
+{
+	EC.n = 5
+	EC.n += 2
+	EC.n *= 3
+	EC.s = 'a'
+	EC.s += 'b'
+	EC.s += EC.s
+	EC.a = (1, 2)
+	EC.a += 1
+	EC.u += 4
+	EC.e = 5
+	_r = ERASEVAR('EC.e')
+	EC.e += 3
+	E.S(EC.n) + '|' + E.S(EC.s) + '|' + E.S(EC.a) + '|' + E.S(EC.u) + '|' + E.S(EC.e)
+}
+
+E.CompoundSetter
+{
+	EW.log = ''
+	EW.c = 1
+	_r1 = FUNCDECL_WRITE('EW.c', 'E.WSet')
+	EW.c += 2
+	_l = 3
+	EW.c += _l
+	EW.c *= 2
+	_r2 = FUNCDECL_WRITE('EW.c', '')
+	EW.c += 1
+	E.S(EW.c) + '|' + EW.log
+}
+
+E.CompoundChain
+{
+	_a = 1
+	_b = (_a += 2) + 1
+	_c = 10
+	_c += (_a += 5)
+	E.S(_a) + '|' + E.S(_b) + '|' + E.S(_c)
+}

@@ -82,15 +82,16 @@ public:
 			return m_cell->size();
 		}
 	}
-	const std::vector<CCell>& cell(void) const {
+	// 実行のたびに呼ばれるので、小さくして呼び出し側へ展開されるようにする（無いときの作成は別の関数）
+	YAYA_FORCEINLINE const std::vector<CCell>& cell(void) const {
 		if ( ! m_cell.get() ) {
-			m_cell=std_make_shared<std::vector<CCell> >();
+			make_cell();
 		}
 		return *m_cell;
 	}
-	std::vector<CCell>& cell(void) {
-		if ( ! m_cell.get() ) { 
-			m_cell=std_make_shared<std::vector<CCell> >();
+	YAYA_FORCEINLINE std::vector<CCell>& cell(void) {
+		if ( ! m_cell.get() ) {
+			make_cell();
 		}
 		return *m_cell;
 	}
@@ -105,16 +106,20 @@ public:
 	}
 	const std::vector<CSerial>& serial(void) const {
 		if ( ! m_serial.get() ) {
-			m_serial=std_make_shared<std::vector<CSerial> >();
+			make_serial();
 		}
 		return *m_serial;
 	}
 	std::vector<CSerial>& serial(void) {
 		if ( ! m_serial.get() ) {
-			m_serial=std_make_shared<std::vector<CSerial> >();
+			make_serial();
 		}
 		return *m_serial;
 	}
+
+private:
+	void make_cell(void) const;
+	void make_serial(void) const;
 };
 
 //----
@@ -144,7 +149,7 @@ public:
 	size_t size(void) const { return m_tmp.size(); }
 
 	// 文stの項cの一時値。cはst.cell()の要素でなければならない
-	CCellTmp& at(const CStatement &st, const CCell &c) const {
+	YAYA_FORCEINLINE CCellTmp& at(const CStatement &st, const CCell &c) const {
 		const CCell *pbase = &(st.cell()[0]);
 		assert(&c >= pbase && &c < pbase + st.cell_size());
 		const size_t i = st.tmpbase + static_cast<size_t>(&c - pbase);
@@ -315,8 +320,8 @@ protected:
 
 	// ExecuteInBraceの補助。再帰のたびに積まれるExecuteInBraceのフレームを小さく保つため、
 	// 再帰の経路に載らない処理や、一時変数の多い処理を分けてある（いずれもインライン展開しない）
-	size_t	ExecuteSubBlock(CExecFrame &fr, size_t line, CLocalVariable& lvar, yaya::int_t type, int& exitcode, CSelecter& output, std::vector<CVecValue>* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr);
-	void	FinishBlock(CSelecter& output, int exitcode, SReturnWithParamExpr* pReturnExpr, CSelecter* pUpperOutput, std::vector<CVecValue>* UpperLvCandidatePool, bool meltblock, bool inpool, bool ispoolbegin, bool notpoolblock, bool inmutiarea);
+	size_t	ExecuteSubBlock(CExecFrame &fr, size_t line, CLocalVariable& lvar, yaya::int_t type, int& exitcode, CSelecter& output, CVecValueList* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr);
+	void	FinishBlock(CSelecter& output, int exitcode, SReturnWithParamExpr* pReturnExpr, CSelecter* pUpperOutput, CVecValueList* UpperLvCandidatePool, bool meltblock, bool inpool, bool ispoolbegin, bool notpoolblock, bool inmutiarea);
 	void	AppendParallel(CSelecter& output, const CValue& val);
 	void	SetForeachElement(CValue& value, CValue& key, const yaya::string_t& elem, int index);
 	void	SetForeachKey(CValue& key, int index);
@@ -331,11 +336,12 @@ protected:
 	void	ApplyBinaryOp(CExecFrame &fr, CCell& o_cell, int op, const CValue& lv, const CValue& rv, const CStatement& st);
 	void	SetIntAnswer(CExecFrame &fr, const CStatement& st, CCell& o_cell, int value);
 	const	CValue& GetLiteralAnswer(CExecFrame &fr, const CStatement& st, const CCell& cell);
+	bool	SubstSimple(CExecFrame &fr, int type, CValue &answer, CStatement &st, CCell &lcell, CCell &rcell, CLocalVariable &lvar);
 	void	ExecSystemFunctionNoArg(CExecFrame &fr, CCell& cell, CStatement& st, CLocalVariable& lvar);
 
-	ExecutionInBraceResult	ExecuteInBrace(CExecFrame &fr, size_t line, CLocalVariable& lvar, yaya::int_t type, int& exitcode, CSelecter* pUpperOutput, std::vector<CVecValue>* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr = NULL);
+	ExecutionInBraceResult	ExecuteInBrace(CExecFrame &fr, size_t line, CLocalVariable& lvar, yaya::int_t type, int& exitcode, CSelecter* pUpperOutput, CVecValueList* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr = NULL);
 
-	void	Foreach(CExecFrame &fr, CLocalVariable& lvar, CSelecter& output, size_t line, int& exitcode, std::vector<CVecValue>* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr = NULL);
+	void	Foreach(CExecFrame &fr, CLocalVariable& lvar, CSelecter& output, size_t line, int& exitcode, CVecValueList* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr = NULL);
 
 	const	CValue& GetValueRefForCalc(CExecFrame &fr, CCell &cell, CStatement &st, CLocalVariable &lvar);
 	const	CValue& GetLeftValueRef(CExecFrame &fr, CCell &s_cell, const CCell *d_cell, CValue &hold, CStatement &st, CLocalVariable &lvar);

@@ -64,6 +64,69 @@ public:
 	std::vector<CValue> array;
 };
 
+// 出力候補の領域（--で区切られた領域ごとの候補の並び）の一覧。std::vector<CVecValue>のうち使う部分だけを持つ。
+// 領域は多くの{}で1つしか使わないので、最初の1つは中に持ち、2つ目からだけ確保する。
+// （{}に入るたびに一覧の確保が起きるのを避けるため。VC6のvectorは空のvectorのコピーでも確保する。
+// 　{}に入るたびに積まれるので、小さく保つ）
+// 最初の領域は動かないので、2つ目以降を足しても最初の領域への参照は無効にならない
+class CVecValueList
+{
+private:
+	CVecValue				m_first;
+	std::vector<CVecValue>	*m_rest;	// 2つ目以降。無ければNULL
+	size_t					m_size;
+
+public:
+	CVecValueList(void) : m_rest(NULL), m_size(0) { }
+	CVecValueList(const CVecValueList &rhs) : m_first(rhs.m_first), m_rest(rhs.m_rest ? new std::vector<CVecValue>(*rhs.m_rest) : NULL), m_size(rhs.m_size) { }
+	CVecValueList& operator=(const CVecValueList &rhs) {
+		if (this != &rhs) {
+			CVecValueList	tmp(rhs);
+			swap(tmp);
+		}
+		return *this;
+	}
+	~CVecValueList(void) { delete m_rest; }
+
+	size_t size(void) const { return m_size; }
+
+	CVecValue& operator[](size_t i) {
+		return i ? (*m_rest)[i - 1] : m_first;
+	}
+	const CVecValue& operator[](size_t i) const {
+		return i ? (*m_rest)[i - 1] : m_first;
+	}
+	CVecValue& back(void) {
+		return (*this)[m_size - 1];
+	}
+
+	void emplace_back(const CVecValue &v) {
+		if (m_size == 0) {
+			if (v.array.size())
+				m_first = v;
+		}
+		else {
+			if (!m_rest)
+				m_rest = new std::vector<CVecValue>;
+			m_rest->push_back(v);
+		}
+		++m_size;
+	}
+
+	void clear(void) {
+		m_first.array.clear();
+		delete m_rest;
+		m_rest = NULL;
+		m_size = 0;
+	}
+
+	void swap(CVecValueList &rhs) {
+		m_first.array.swap(rhs.m_first.array);
+		std::swap(m_rest, rhs.m_rest);
+		std::swap(m_size, rhs.m_size);
+	}
+};
+
 //----
 
 class	CDuplEvInfo
@@ -92,14 +155,14 @@ public:
 
 	choicetype_t	GetType(void) { return type; }
 
-	CValue	Choice(CAyaVM &vm, size_t areanum, const std::vector<CVecValue> &values, int mode);
-	size_t	GetNum(CAyaVM& vm, size_t areanum, const std::vector<CVecValue>& values, int mode);
+	CValue	Choice(CAyaVM &vm, size_t areanum, const CVecValueList &values, int mode);
+	size_t	GetNum(CAyaVM& vm, size_t areanum, const CVecValueList& values, int mode);
 
 protected:
 	void	InitRoundOrder(CAyaVM &vm,int mode);
-	bool	UpdateNums(size_t areanum, const std::vector<CVecValue> &values);
+	bool	UpdateNums(size_t areanum, const CVecValueList &values);
 	bool	UpdateNums(const CValue& value);
-	CValue	GetValue(CAyaVM &vm, size_t areanum, const std::vector<CVecValue> &values);
+	CValue	GetValue(CAyaVM &vm, size_t areanum, const CVecValueList &values);
 };
 
 //----
@@ -108,7 +171,7 @@ class CSelecter
 {
 protected:
 	CAyaVM *pvm;
-	std::vector<CVecValue>	values;			// 出力候補値
+	CVecValueList			values;			// 出力候補値
 	size_t					areanum;		// 出力候補を蓄積する領域の数
 	CDuplEvInfo				*duplctl;		// 対応する重複回避情報へのポインタ
 	ptrdiff_t				aindex;			// switch構文で使用

@@ -108,6 +108,17 @@ public:
 	}
 };
 
+// CStatement::cell / serial が、項や演算順序がまだ無いときに作る処理（アクセサを小さく保つため、ここに分けてある）
+void	CStatement::make_cell(void) const
+{
+	m_cell = std_make_shared<std::vector<CCell> >();
+}
+
+void	CStatement::make_serial(void) const
+{
+	m_serial = std_make_shared<std::vector<CSerial> >();
+}
+
 CFunction::ExecutionResult	CFunction::Execute() {
 	CValue	arg(F_TAG_ARRAY, 0/*dmy*/);
 	return Execute(arg);
@@ -330,7 +341,7 @@ void CFunction::Execute_SEHbody(CExecFrame &fr, ExecutionResult& retas, CLocalVa
  *  返値は実行を終了した"}"の位置です。
  * -----------------------------------------------------------------------
  */
-CFunction::ExecutionInBraceResult	CFunction::ExecuteInBrace(CExecFrame &fr, size_t line, CLocalVariable &lvar, yaya::int_t type, int &exitcode, CSelecter* pUpperOutput, std::vector<CVecValue>* UpperLvCandidatePool,bool inpool, SReturnWithParamExpr* pReturnExpr)
+CFunction::ExecutionInBraceResult	CFunction::ExecuteInBrace(CExecFrame &fr, size_t line, CLocalVariable &lvar, yaya::int_t type, int &exitcode, CSelecter* pUpperOutput, CVecValueList* UpperLvCandidatePool,bool inpool, SReturnWithParamExpr* pReturnExpr)
 {
 	// 開始時の処理
 	lvar.AddDepth();
@@ -576,7 +587,7 @@ CFunction::ExecutionInBraceResult	CFunction::ExecuteInBrace(CExecFrame &fr, size
  *  内側の{}を呼ぶことはないので、再帰の経路には載りません
  * -----------------------------------------------------------------------
  */
-YAYA_NOINLINE void	CFunction::FinishBlock(CSelecter &output, int exitcode, SReturnWithParamExpr *pReturnExpr, CSelecter *pUpperOutput, std::vector<CVecValue> *UpperLvCandidatePool, bool meltblock, bool inpool, bool ispoolbegin, bool notpoolblock, bool inmutiarea)
+YAYA_NOINLINE void	CFunction::FinishBlock(CSelecter &output, int exitcode, SReturnWithParamExpr *pReturnExpr, CSelecter *pUpperOutput, CVecValueList *UpperLvCandidatePool, bool meltblock, bool inpool, bool ispoolbegin, bool notpoolblock, bool inmutiarea)
 {
 	// return式による候補の上書き
 	const bool returned_with_expr = (exitcode == ST_RETURN_PARAM && pReturnExpr && pReturnExpr->used);
@@ -608,7 +619,7 @@ YAYA_NOINLINE void	CFunction::FinishBlock(CSelecter &output, int exitcode, SRetu
 	}
 	// 候補から出力を選び出す　入れ子の深さが0なら重複回避が働く
 	else if (inpool&&!ispoolbegin) {
-		std::vector<CValue>& thepool = UpperLvCandidatePool->rbegin()->array;
+		std::vector<CValue>& thepool = UpperLvCandidatePool->back().array;
 		std::vector<CValue>& thispool = output.values[0].array;
 
 		if(notpoolblock || inmutiarea)
@@ -627,7 +638,7 @@ YAYA_NOINLINE void	CFunction::FinishBlock(CSelecter &output, int exitcode, SRetu
  *  結果の受け渡しにコピーを使わないよう、Outputではなくコピーしない取り出しを使います
  * -----------------------------------------------------------------------
  */
-YAYA_NOINLINE size_t	CFunction::ExecuteSubBlock(CExecFrame &fr, size_t line, CLocalVariable &lvar, yaya::int_t type, int &exitcode, CSelecter &output, std::vector<CVecValue> *UpperLvCandidatePool, bool inpool, SReturnWithParamExpr *pReturnExpr)
+YAYA_NOINLINE size_t	CFunction::ExecuteSubBlock(CExecFrame &fr, size_t line, CLocalVariable &lvar, yaya::int_t type, int &exitcode, CSelecter &output, CVecValueList *UpperLvCandidatePool, bool inpool, SReturnWithParamExpr *pReturnExpr)
 {
 	ExecutionInBraceResult info = ExecuteInBrace(fr, line, lvar, type, exitcode, &output, UpperLvCandidatePool, inpool, pReturnExpr);
 	CValue	v;
@@ -772,7 +783,7 @@ YAYA_NOINLINE void	CFunction::LoopLimitExceeded(const CStatement &st)
  *  実際に送るのは"}"の1つ手前の行の位置です
  * -----------------------------------------------------------------------
  */
-void	CFunction::Foreach(CExecFrame &fr, CLocalVariable &lvar, CSelecter &output,size_t line,int &exitcode, std::vector<CVecValue>* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr)
+void	CFunction::Foreach(CExecFrame &fr, CLocalVariable &lvar, CSelecter &output,size_t line,int &exitcode, CVecValueList* UpperLvCandidatePool, bool inpool, SReturnWithParamExpr* pReturnExpr)
 {
 	CStatement &st0 = statement[line];
 	CStatement &st1 = statement[line + 1];
@@ -911,6 +922,86 @@ void	CFunction::Foreach(CExecFrame &fr, CLocalVariable &lvar, CSelecter &output,
  */
 YAYA_NOINLINE void	CFunction::ApplyBinaryOp(CExecFrame &fr, CCell &o_cell, int op, const CValue &lv, const CValue &rv, const CStatement &st)
 {
+	// 整数同士の演算は、CValueの一時値を作らずに結果を直接入れる（結果は CValue の各演算子と同じ）
+	if (lv.GetType() == F_TAG_INT && rv.GetType() == F_TAG_INT) {
+		const yaya::int_t	x = lv.i_value;
+		const yaya::int_t	y = rv.i_value;
+		yaya::int_t			r = 0;
+		bool				done = true;
+
+		switch(op) {
+		case F_TAG_PLUS:
+			r = x + y;
+			break;
+		case F_TAG_MINUS:
+			r = x - y;
+			break;
+		case F_TAG_MUL:
+			r = x * y;
+			break;
+		case F_TAG_DIV:
+			if (y == -1)
+				r = (yaya::int_t)(0 - (std::uint64_t)x);	// INT64_MIN / -1 はCPUが例外を出す
+			else if (y)
+				r = x / y;
+			else
+				r = x;
+			break;
+		case F_TAG_SURP:
+			if (y == -1)
+				r = 0;
+			else if (y)
+				r = x % y;
+			else
+				r = x;
+			break;
+		case F_TAG_IFEQUAL:
+			r = (x == y);
+			break;
+		case F_TAG_IFDIFFER:
+			r = (x != y);
+			break;
+		case F_TAG_IFGTEQUAL:
+			r = (x >= y);
+			break;
+		case F_TAG_IFLTEQUAL:
+			r = (x <= y);
+			break;
+		case F_TAG_IFGT:
+			r = (x > y);
+			break;
+		case F_TAG_IFLT:
+			r = (x < y);
+			break;
+		default:
+			done = false;
+			break;
+		}
+
+		if (done) {
+			CValue	&a = fr.at(st, o_cell).ansv();
+			if (a.GetType() == F_TAG_INT)
+				a.i_value = r;
+			else
+				a = r;
+			return;
+		}
+	}
+
+	// 文字列同士の連結は、項の一時値の文字列の領域を使い回して書く
+	// （連結の連なり a + b + c ... で、1回ごとに文字列の確保と複製が起きるのを避ける。
+	// 　VC6のstd::stringはコピーオンライトで、assignは領域を共有してしまうので、空にしてから足す）
+	if (op == F_TAG_PLUS && lv.GetType() == F_TAG_STRING && rv.GetType() == F_TAG_STRING) {
+		CValue	&a = fr.at(st, o_cell).ansv();
+		if (a.GetType() == F_TAG_STRING && &a != &lv && &a != &rv) {
+			a.s_value.erase();
+			a.s_value.reserve(lv.s_value.size() + rv.s_value.size());
+			a.s_value.append(lv.s_value);
+			a.s_value.append(rv.s_value);
+			return;
+		}
+	}
+
 	switch(op) {
 	case F_TAG_PLUS:
 		fr.at(st, o_cell).ansv() = lv + rv;
@@ -970,6 +1061,100 @@ YAYA_NOINLINE void	CFunction::ApplyBinaryOp(CExecFrame &fr, CCell &o_cell, int o
 YAYA_NOINLINE void	CFunction::SetIntAnswer(CExecFrame &fr, const CStatement &st, CCell &o_cell, int value)
 {
 	fr.at(st, o_cell).ansv() = CValue(value);
+}
+
+/* -----------------------------------------------------------------------
+ *  関数名  ：  CFunction::SubstSimple
+ *  機能概要：  既存の変数への単純な代入（= += -= *= /= %=）のうち、よく使われる形を軽く処理します
+ *
+ *  対象は、結果を使わない代入で、代入先にsetterが無く、右辺を評価してもコードが実行されないもの
+ *  （右辺が評価済みの演算結果・リテラル・watcherの無い変数）です。コードが実行されないので、
+ *  Substが取っておく代入先の値の保持・引き直しは要りません。対象外のときは何もせずfalseを返します。
+ *  Substの大きなフレームを通らないよう、別の関数にしてあります
+ * -----------------------------------------------------------------------
+ */
+YAYA_NOINLINE bool	CFunction::SubstSimple(CExecFrame &fr, int type, CValue &answer, CStatement &st, CCell &lcell, CCell &rcell, CLocalVariable &lvar)
+{
+	// = と複合代入（,= とそれ以外は対象外）
+	if (type < F_TAG_EQUAL || type > F_TAG_SURPEQUAL_D)
+		return false;
+
+	const int	ltype = lcell.value_GetType();
+	CVariable	*pto;
+	if (ltype == F_TAG_VARIABLE)
+		pto = pvm->variable().GetPtr(lcell.index);
+	else if (ltype == F_TAG_LOCALVARIABLE)
+		pto = lvar.GetPtr(lcell.get_name());
+	else
+		return false;
+	if (pto == NULL || pto->setter.size())
+		return false;
+
+	const CValue	*prv;
+	const int		rtype = rcell.value_GetType();
+	if (rtype <= F_TAG_STRING) {
+		// 評価済みの演算結果（F_TAG_ORIGIN_VALUE未満）かリテラル
+		prv = &GetValueRefForCalc(fr, rcell, st, lvar);
+	}
+	else if (rtype == F_TAG_VARIABLE) {
+		CVariable	*pfrom = pvm->variable().GetPtr(rcell.index);
+		if (pfrom->watcher.size())
+			return false;
+		prv = &(pfrom->value_const());
+	}
+	else if (rtype == F_TAG_LOCALVARIABLE) {
+		CVariable	*pfrom = lvar.GetPtr(rcell.get_name());
+		if (pfrom == NULL)
+			prv = &emptyvalue;
+		else if (pfrom->watcher.size())
+			return false;
+		else
+			prv = &(pfrom->value_const());
+	}
+	else
+		return false;
+
+	// 結果を使わない代入なので、項の値は空にする
+	answer = emptyvalue;
+
+	// 演算はSubstの変数への代入と同じ（右辺が代入先自身でも同じ）
+	CValue	&substTo = pto->value();
+	switch(type) {
+	case F_TAG_EQUAL:
+	case F_TAG_EQUAL_D:
+		substTo = *prv;
+		break;
+	case F_TAG_PLUSEQUAL:
+	case F_TAG_PLUSEQUAL_D:
+		substTo += *prv;
+		break;
+	case F_TAG_MINUSEQUAL:
+	case F_TAG_MINUSEQUAL_D:
+		WarnHashCalc(substTo, *prv, L"-=", st);
+		substTo -= *prv;
+		break;
+	case F_TAG_MULEQUAL:
+	case F_TAG_MULEQUAL_D:
+		WarnHashCalc(substTo, *prv, L"*=", st);
+		substTo *= *prv;
+		break;
+	case F_TAG_DIVEQUAL:
+	case F_TAG_DIVEQUAL_D:
+		WarnHashCalc(substTo, *prv, L"/=", st);
+		substTo /= *prv;
+		break;
+	case F_TAG_SURPEQUAL:
+	case F_TAG_SURPEQUAL_D:
+		WarnHashCalc(substTo, *prv, L"%=", st);
+		substTo %= *prv;
+		break;
+	default:
+		break;
+	}
+	if (ltype == F_TAG_VARIABLE)
+		pvm->variable().EnableValue(lcell.index);
+
+	return true;
 }
 
 /* -----------------------------------------------------------------------
@@ -1179,26 +1364,29 @@ const CValue& CFunction::GetValueRefForCalc(CExecFrame &fr, CCell &cell, CStatem
 {
 	// 即値はv、関数/変数/演算子項ならansvから取得　関数/変数の場合その値や実行結果が取得される
 
+	// 項の型は実行中に変わらないので、1回だけ読む
+	const int	ctype = cell.value_GetType();
+
 	// %[n]処理
-	if (cell.value_GetType() == F_TAG_SYSFUNCPARAM) {
+	if (ctype == F_TAG_SYSFUNCPARAM) {
 		if ( cell.index == CSystemFunction::HistoryIndex() ) {
 			ExecHistoryP2(fr, cell, st);
 		}
 	}
 
 	// 演算が完了している（はずの）項ならそれを返す
-	if (cell.value_GetType() < F_TAG_ORIGIN_VALUE)
+	if (ctype < F_TAG_ORIGIN_VALUE)
 		return fr.at(st, cell).ansv();
 
 	// 即値ならそれをそのまま返す（数値のまま持っているものは一時値に作る）
-	if (cell.value_GetType() <= F_TAG_STRING) {
+	if (ctype <= F_TAG_STRING) {
 		if (cell.is_inline_num())
 			return GetLiteralAnswer(fr, st, cell);
 		return cell.value_const();
 	}
 
 	// 関数なら実行して結果を、変数ならその内容を返す
-	switch(cell.value_GetType()) {
+	switch(ctype) {
 	case F_TAG_STRING_EMBED:
 		SolveEmbedCell(fr, cell, st, lvar);
 		return fr.at(st, cell).ansv();
@@ -1217,20 +1405,24 @@ const CValue& CFunction::GetValueRefForCalc(CExecFrame &fr, CCell &cell, CStatem
 		pfunc->ExecuteToValue(fr.at(st, cell).ansv(), arg, t_lvar);
 		return fr.at(st, cell).ansv();
 	}
-	case F_TAG_VARIABLE:
-		if (pvm->variable().GetPtr(cell.index) != NULL) {
-			return pvm->variable().GetPtr(cell.index)->call_watcher(*pvm,fr.at(st, cell).ansv());
+	case F_TAG_VARIABLE: {
+		CVariable	*pvar = pvm->variable().GetPtr(cell.index);
+		if (pvar != NULL) {
+			return pvar->call_watcher(*pvm,fr.at(st, cell).ansv());
 		}
 		else {
 			return emptyvalue;
 		}
-	case F_TAG_LOCALVARIABLE:
-		if (lvar.GetPtr(cell.get_name()) != NULL) {
-			return lvar.GetPtr(cell.get_name())->call_watcher(*pvm,fr.at(st, cell).ansv());
+	}
+	case F_TAG_LOCALVARIABLE: {
+		CVariable	*pvar = lvar.GetPtr(cell.get_name());
+		if (pvar != NULL) {
+			return pvar->call_watcher(*pvm,fr.at(st, cell).ansv());
 		}
 		else {
 			return emptyvalue;
 		}
+	}
 	default:
 		pvm->logger().Error(E_E, 16, dicfilename, st.linecount);
 		return emptyvalue;
@@ -1510,6 +1702,11 @@ char	CFunction::Subst(CExecFrame &fr, int type, CValue &answer, std::vector<size
 
 	int sid_0_cell_type = sid_0_cell->value_GetType();
 
+	// 結果を使わない単純な代入は、軽い経路で済ませる
+	if ( !need_answer && type != F_TAG_COMMAEQUAL && SubstSimple(fr, type, answer, st, *sid_0_cell, *sid_1_cell, lvar) ) {
+		return 0;
+	}
+
 	//既存変数への代入の場合だけは特殊扱いする
 	if ( sid_0_cell_type == F_TAG_VARIABLE || sid_0_cell_type == F_TAG_LOCALVARIABLE ) {
 		CVariable* pSubstTo = GetSubstVariable(*sid_0_cell, lvar);
@@ -1733,10 +1930,16 @@ const CValue& CFunction::GetCompoundSubstLeftValue(CExecFrame &fr, std::vector<s
 		}
 
 		if (pcontainer) {
-			CValue	t_order;
-			EncodeArrayOrder(vcell, fr.at(st, ocell).order(), lvar, t_order);
-			if (pcontainer->IsMissingElement(t_order))
+			// 序数が配列でない汎用配列/ハッシュは、序数の配列を作らずに調べる
+			const int	missing = pcontainer->IsMissingElementFast(fr.at(st, ocell).order());
+			if (missing > 0)
 				return emptyvalue;
+			if (missing < 0) {
+				CValue	t_order;
+				EncodeArrayOrder(vcell, fr.at(st, ocell).order(), lvar, t_order);
+				if (pcontainer->IsMissingElement(t_order))
+					return emptyvalue;
+			}
 		}
 	}
 
@@ -1758,6 +1961,17 @@ const CValue& CFunction::GetCompoundSubstLeftValue(CExecFrame &fr, std::vector<s
  */
 char	CFunction::SubstToArray(CExecFrame &fr, CCell &vcell, CCell &ocell, CValue &answer, CStatement &st, CLocalVariable &lvar, size_t oindex, bool spread)
 {
+	// 1次元で変数が存在しwatcherも無く、序数が配列でない汎用配列/ハッシュなら、序数の配列を作らずに直接書き換える
+	if (vcell.value_GetType() == F_TAG_VARIABLE || vcell.value_GetType() == F_TAG_LOCALVARIABLE) {
+		CVariable *pvar = (vcell.value_GetType() == F_TAG_VARIABLE) ? pvm->variable().GetPtr(vcell.index) : lvar.GetPtr(vcell.get_name());
+		if (pvar != NULL && pvar->watcher.empty() && pvar->value().SetElementFast(fr.at(st, ocell).order(), answer, spread)) {
+			if (vcell.value_GetType() == F_TAG_VARIABLE) {
+				pvm->variable().EnableValue(vcell.index);
+			}
+			return 0;
+		}
+	}
+
 	// 序数を取得
 	CValue	t_order;
 	EncodeArrayOrder(vcell, fr.at(st, ocell).order(), lvar, t_order);
@@ -1928,6 +2142,13 @@ char	CFunction::Array(CExecFrame &fr, CCell &anscell, std::vector<size_t> &sid, 
 	// 序数を取得
 	fr.at(st, anscell).order() = GetValueRefForCalc(fr, *n_cell, st, lvar);
 
+	// 配列を取得（getterはここで1回だけ呼ぶ）
+	const CValue	&container = GetValueRefForCalc(fr, *v_cell, st, lvar);
+
+	// 序数が配列でない汎用配列/ハッシュは、序数の配列を作らずに直接引く
+	if (container.GetElementFast(fr.at(st, anscell).order(), fr.at(st, anscell).ansv()))
+		return 0;
+
 	CValue	t_order;
 	EncodeArrayOrder(*v_cell, fr.at(st, anscell).order(), lvar, t_order);
 
@@ -1937,7 +2158,7 @@ char	CFunction::Array(CExecFrame &fr, CCell &anscell, std::vector<size_t> &sid, 
 	}
 
 	// 値を取得
-	fr.at(st, anscell).ansv() = GetValueRefForCalc(fr, *v_cell, st, lvar)[t_order];
+	fr.at(st, anscell).ansv() = container[t_order];
 
 	return 0;
 }

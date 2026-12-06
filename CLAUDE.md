@@ -111,6 +111,17 @@ Get-Content "$env:TEMP\claude\yaya_build.log" -Encoding oem
 - 乱数で選ぶ経路（`OutputConsume` の高速経路）は、`Output` と同じ回数だけ乱数を使い、`SetLso` も同じにすること。変えたら `tests/call/README.md` の「乱数の経路」で基準と厳密に比べる
 - `CCallLimit::AddCall` は `fncdepth` だけでなく、C++ のスタックの残りが `CCALLLIMIT_STACK_MARGIN`（128KB。スタックが小さいときは残りの 1/4）を下回ったときも止める。`InitCall`（load / request / unload の入口）でスレッドのスタックの下端を取る（`GetCurrentThreadStackLow`。Windows は `VirtualQuery`、Linux / FreeBSD / macOS は pthread、Emscripten は取れないので検査なし）。止めたときは `fncdepth` 超過と同じ経路（E0097、`shiori.OnCallLimit`）で、スタック不足で呼んだハンドラの中でさらに足りなくなったときはハンドラを呼ばずログだけ出す（際限なく再帰しないため）。`sp` が記録した範囲の外にあるとき（`InitCall` を通らない別スレッド）は検査しない
 
+### 演算エンジンの高速経路（2026-12-07、ssp_doom の計算スレッド向け。1 フレーム 98→25ms）
+
+- 配列・ハッシュの要素の読み書きは、序数が配列でない（整数など）とき、`[序数, デリミタ]` の配列（`EncodeArrayOrder`）を作らずに `CValue::GetElementFast` / `SetElementFast` / `IsMissingElementFast` で直接引く（`Array` / `SubstToArray` / `GetCompoundSubstLeftValue`）。以前は要素 1 回ごとに配列と文字列の確保が起きて、計算スレッドの半分を占めていた。**この 3 つは `operator []` / `SetArrayValue` / `IsMissingElement` と同じ結果でなければならない**。汎用配列は整数の序数だけ（`(size_t)i_value` の切り捨ても同じ）、ハッシュは配列でない序数そのものがキー。対象外（範囲指定・配列の序数・簡易配列・実数や文字列の序数）は false / -1 を返して従来の経路に回す。書き込みは必ず非 const の `array()` / `hash()` を通す（コピーオンライトで共有を分けるため）。変えたら `tests/array/run_edge.ps1` を基準版と比べる
+- `CValue::DecodeArrayOrder` は、デリミタが指定されていなければ `delimiter` を空のまま返す（既定の `VAR_DELIMITER` を毎回確保しない）。簡易配列（文字列）を扱う側が、空なら `VAR_DELIMITER` にする
+- `ApplyBinaryOp` は、整数同士の `+ - * / % == != >= <= > <` を `CValue` の一時値を作らずに直接計算して項の一時値に入れる。文字列同士の `+` は、項の一時値の文字列を `erase()` してから足して領域を使い回す（VC6 の `assign` は領域を共有してしまい、足すたびに複製するので使わない）
+- `SubstSimple`（`Subst` の先頭から呼ぶ）は、**結果を使わない**代入（`= += -= *= /= %=`。`,=` は対象外）のうち、代入先が既存の変数で setter が無く、**右辺を評価してもコードが実行されない**（評価済みの演算結果・リテラル・watcher の無い変数）ものを軽く処理する。この「右辺がコードを実行しない」が前提で、`Subst` が代入先の値を保持して引き直す処理（右辺の関数が変数を増やす・消す場合の備え）を省いている。右辺に引数なしの関数呼び出し（`X = F`）などが来る形は対象外にしてある。条件を緩めるときは `tests/array/edge.dic` の `E.Assign*` / `E.Compound*` を足す
+- `CLocalVariable` は、`DelDepth` で階層を捨てずに空にして取っておき、次の `AddDepth` で使い回す（`{}` に入るたびの確保をなくすため）。**今使っている階層は `0〜depth` で、`stack.size()` ではない**（`Levels()`）。`CSelecter` の出力候補の一覧は `CVecValueList`（最初の領域だけ中に持ち、2 つ目以降を足すときだけ確保する）。どちらも、**VC6 の `std::vector` は空のものをコピーしても確保する**（`push_back(CLVSubStack())`、`values.emplace_back(CVecValue())` が `{}` ごとの確保の正体だった）ことへの対策
+- グローバル変数の表は `std::deque<CVariable>` ではなく `CVarTable`（2 の冪個ずつの固定長ブロック。足しても既存の要素の参照が動かない性質は同じ）。VC6 の `deque::operator[]` は要素が大きいと 1 ブロック 1 要素でブロックの計算が重かった
+- `YAYA_FORCEINLINE`（`globaldef.h`）は、実行のたびに通る小さなアクセサ（`CStatement::cell()`、`CExecFrame::at`、`CCellTmp::ansv`、`CCell::value_GetType`、`CVarTable::operator[]`、`CVariable::call_watcher` の watcher なしの判定）に付けてある。VC6 の `/O2` は呼び出し元が大きくなると展開をやめ、`GetFormulaAnswer` のような大きな関数では小さなアクセサが呼び出しのまま残る。ただし**展開は再帰の経路のフレームを広げうる**ので、足したら `frames.py` と `probe_depth.ps1` を見ること（この変更の前後で、深さは 640/370/684 → 662/385/684 で、広がっていない）。`CSelecter` の一覧を小さく保った（`CVecValueList` の 2 つ目以降をポインタにした）のは、これで深さが悪化したため
+- 変更の検証は、基準版と新版の出力を比べる（`tests/array/run_edge.ps1`、`tests/call/run_reg.ps1`、乱数の経路は種を固定した比較）。**ゲームそのものを動かした突き合わせが強い**: ssp_doom の辞書を写して `yaya.exe` に EVAL させ、`P_Ticker` と `R_RenderPlayerView` と `DlBuildTiles` を回し、画面配列とフレームの文字列の digest が基準版と一致することを見る（決定的）。キー入力を `KeyPress` で与える版も作ると、敵・スプライト・特殊効果まで通る
+
 ## 値（value.h / value.cpp）
 
 - **`CValueSub` は廃止済み**（Tc600-1）。配列・ハッシュの要素も `CValue` なので入れ子にできる。旧コードや600-utf8から移植する際は `CValueSub(...)` を `CValue(...)` に置き換える

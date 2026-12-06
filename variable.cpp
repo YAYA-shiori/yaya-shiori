@@ -3,7 +3,7 @@
 #include "messages.h"
 #include "ayavm.h"
 
-const CValue& CVariable::call_watcher(CAyaVM&vm,CValue& save) {
+const CValue& CVariable::call_watcher_func(CAyaVM&vm,CValue& save) {
 	if (watcher.size()) {
 		ptrdiff_t index = vm.function_exec().GetFunctionIndexFromName(watcher);
 

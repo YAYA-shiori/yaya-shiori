@@ -39,6 +39,16 @@
 #endif // C++11
 
 
+// ホットな小さい関数を、呼び出し元の大きさによらず展開させる（VC6の/O2は、呼び出し元が大きくなると
+// 展開をやめるので、実行のたびに通る小さなアクセサが、呼び出しのまま残る）
+#if defined(__GNUC__)
+# define YAYA_FORCEINLINE inline __attribute__((always_inline))
+#elif defined(_MSC_VER)
+# define YAYA_FORCEINLINE __forceinline
+#else
+# define YAYA_FORCEINLINE inline
+#endif
+
 #define AYX_WIN64_AWARE
 
 

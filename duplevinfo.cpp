@@ -34,7 +34,7 @@
  *  機能概要：  候補から選択して出力します
  * -----------------------------------------------------------------------
  */
-CValue	CDuplEvInfo::Choice(CAyaVM &vm, size_t areanum, const std::vector<CVecValue> &values, int mode)
+CValue	CDuplEvInfo::Choice(CAyaVM &vm, size_t areanum, const CVecValueList &values, int mode)
 {
 	// 領域毎の候補数と総数を更新　変化があった場合は巡回順序を初期化する
 	if ( UpdateNums(areanum, values) ) {
@@ -56,7 +56,7 @@ CValue	CDuplEvInfo::Choice(CAyaVM &vm, size_t areanum, const std::vector<CVecVal
 	return result;
 }
 
-size_t	CDuplEvInfo::GetNum(CAyaVM &vm, size_t areanum, const std::vector<CVecValue> &values, int mode)
+size_t	CDuplEvInfo::GetNum(CAyaVM &vm, size_t areanum, const CVecValueList &values, int mode)
 {
 	// 領域毎の候補数と総数を更新　変化があった場合は巡回順序を初期化する
 	if ( UpdateNums(areanum, values) ) {
@@ -135,7 +135,7 @@ void	CDuplEvInfo::InitRoundOrder(CAyaVM &vm,int mode_param)
  *  返値　　　  0/1=変化なし/あり
  * -----------------------------------------------------------------------
  */
-bool	CDuplEvInfo::UpdateNums(size_t areanum, const std::vector<CVecValue> &values)
+bool	CDuplEvInfo::UpdateNums(size_t areanum, const CVecValueList &values)
 {
 	// 元の候補数を保存しておく
 	size_t	bef_numlenm1 = num.size() - 1;
@@ -188,7 +188,7 @@ bool	CDuplEvInfo::UpdateNums(const CValue& value)
  *  領域が複数ある場合はそれらは文字列として結合されますので、文字列型での出力となります。
  * -----------------------------------------------------------------------
  */
-CValue	CDuplEvInfo::GetValue(CAyaVM &vm, size_t areanum, const std::vector<CVecValue> &values)
+CValue	CDuplEvInfo::GetValue(CAyaVM &vm, size_t areanum, const CVecValueList &values)
 {
 	size_t t_index = roundorder[index];
 

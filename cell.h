@@ -185,7 +185,7 @@ public:
 			m_type = pack_type(type);
 		}
 	}
-	int value_GetType(void) const {
+	YAYA_FORCEINLINE int value_GetType(void) const {
 		if ( ! m_value.get() ) {
 			return unpack_type();
 		}
@@ -280,7 +280,7 @@ public:
 	inline const CValue &ansv(void) const {
 		return ansv_const();
 	}
-	CValue &ansv(void) {
+	YAYA_FORCEINLINE CValue &ansv(void) {
 		if( ! m_ansv.get() ) {
 			m_ansv=std_make_shared<CValue>();
 		}
@@ -342,15 +342,16 @@ public:
 	}
 	//////////////////////////////////////
 	// 大きな値（長い文字列、配列）を持ったままにしないよう手放す
+	// 関数を抜けるたびに全項について呼ばれるので、まだ値を持たない項（多数）は、ポインタを見るだけで済ませる
 	void tmpdata_cleanup(void) const {
-		{
-			const CValue &c = ansv_const();
+		if ( m_ansv.get() ) {
+			const CValue &c = *m_ansv;
 			if ( (c.s_value.size() > 10000) || c.array_size() ) {
 				m_ansv.reset();
 			}
 		}
-		{
-			const CValue &c = emb_ansv_const();
+		if ( m_emb_ansv.get() ) {
+			const CValue &c = *m_emb_ansv;
 			if ( (c.s_value.size() > 10000) || c.array_size() ) {
 				m_emb_ansv.reset();
 			}

@@ -176,6 +176,11 @@ public:
 	bool	DecodeArrayOrder(size_t& order, size_t& order1, yaya::string_t& delimiter) const;
 	bool	IsMissingElement(const CValue &oval) const;
 
+	// 序数が配列でない値のときの要素の読み書き（定義はvalue.cpp）。対象外のときは false（Missing は -1）
+	bool	GetElementFast(const CValue &order, CValue &result) const;
+	bool	SetElementFast(const CValue &order, const CValue &value, bool spread);
+	int		IsMissingElementFast(const CValue &order) const;
+
 	CValue	&operator =(yaya::int_t value) LVALUE_MODIFIER;
 	CValue	&operator =(double value) LVALUE_MODIFIER;
 	CValue	&operator =(const yaya::string_t &value) LVALUE_MODIFIER;

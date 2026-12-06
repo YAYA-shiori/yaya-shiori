@@ -260,6 +260,8 @@ void	CValue::SetArrayValue(const CValue &oval, const CValue &value, bool spread)
 	if ( type == F_TAG_STRING ) {
 		// 簡易配列
 		// 元の文字列をデリミタで分割
+		if (delimiter.empty())
+			delimiter = VAR_DELIMITER;
 		std::vector<yaya::string_t>	s_array;
 		size_t	sz = SplitToMultiString(s_value, &s_array, delimiter);
 		// 更新
@@ -455,7 +457,9 @@ bool CValue::DecodeArrayOrder(size_t&order, size_t&order1, yaya::string_t &delim
 {
 	order  = 0;
 	order1 = 0;
-	delimiter = VAR_DELIMITER;
+	// デリミタが指定されていなければ delimiter は空のまま返す（既定の VAR_DELIMITER の文字列を毎回確保しないため。
+	// 簡易配列（文字列）を扱う呼び出し側が、空なら VAR_DELIMITER にする）
+	delimiter.erase();
 
 	if (type == F_TAG_ARRAY) {
 		int	sz = static_cast<int>(array_size());
@@ -526,6 +530,90 @@ bool CValue::IsMissingElement(const CValue &oval) const
 		return order >= array_size();
 	else
 		return hash().count(oval.array()[0]) == 0;
+}
+
+/* -----------------------------------------------------------------------
+ *  関数名  ：  CValue::GetElementFast / SetElementFast / IsMissingElementFast
+ *  機能概要：  序数が配列でない値（整数など）のときの、汎用配列/ハッシュの要素の読み書きです
+ *
+ *  既定の書式の序数（CFunction::EncodeArrayOrder）は [序数, デリミタ] の配列を作るので、
+ *  要素を1つ読むたびに配列と文字列の確保が起きます。汎用配列とハッシュはデリミタを使わないので、
+ *  序数そのものから直接引きます。結果は operator [] / SetArrayValue / IsMissingElement と同じです。
+ *  対象外のとき（序数が配列、汎用配列に整数以外の序数、簡易配列など）は false（Missing は -1）を返し、
+ *  何もしません。呼び出し側は従来の経路に回してください。
+ * -----------------------------------------------------------------------
+ */
+bool CValue::GetElementFast(const CValue &order, CValue &result) const
+{
+	if (order.type == F_TAG_ARRAY)
+		return false;
+
+	if (type == F_TAG_ARRAY) {
+		if (order.type != F_TAG_INT)
+			return false;
+		const size_t	idx = (size_t)order.i_value;
+		if (m_array.get() && idx < m_array->size())
+			result = (*m_array)[idx];
+		else
+			result = CValue();
+		return true;
+	}
+	if (type == F_TAG_HASH) {
+		if (m_hash.get()) {
+			CValueHash::const_iterator	it = m_hash->find(order);
+			if (it != m_hash->end()) {
+				result = it->second;
+				return true;
+			}
+		}
+		result = CValue();
+		return true;
+	}
+	if (type == F_TAG_VOID) {
+		result = CValue();
+		return true;
+	}
+	return false;
+}
+
+bool CValue::SetElementFast(const CValue &order, const CValue &value, bool spread)
+{
+	if (order.type == F_TAG_ARRAY)
+		return false;
+
+	if (type == F_TAG_ARRAY) {
+		if (order.type != F_TAG_INT)
+			return false;
+		const size_t	idx = (size_t)order.i_value;
+		// 範囲外（後端への追加）と、配列を展開して差し込む場合は SetArrayValue に任せる
+		if (idx >= array_size())
+			return false;
+		if (spread && value.type == F_TAG_ARRAY)
+			return false;
+		array()[idx] = value;
+		return true;
+	}
+	if (type == F_TAG_HASH) {
+		hash()[order] = value;
+		return true;
+	}
+	return false;
+}
+
+int CValue::IsMissingElementFast(const CValue &order) const
+{
+	if (order.type == F_TAG_ARRAY)
+		return -1;
+	if (type == F_TAG_VOID)
+		return 1;
+	if (type == F_TAG_ARRAY) {
+		if (order.type != F_TAG_INT)
+			return -1;
+		return ((size_t)order.i_value >= array_size()) ? 1 : 0;
+	}
+	if (type == F_TAG_HASH)
+		return (m_hash.get() && m_hash->count(order)) ? 0 : 1;
+	return 0;
 }
 
 /* -----------------------------------------------------------------------
@@ -1078,6 +1166,8 @@ CValue CValue::operator [](const CValue &value) const
 		// 簡易配列
 
 		// 文字列をデリミタで分割
+		if (delimiter.empty())
+			delimiter = VAR_DELIMITER;
 		std::vector<yaya::string_t>	s_array;
 		size_t	sz = SplitToMultiString(s_value, &s_array, delimiter);
 		// 値の取得

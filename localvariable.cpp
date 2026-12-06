@@ -71,7 +71,10 @@ CVariable	*CLocalVariable::GetArgvPtr(void)
  */
 void	CLocalVariable::AddDepth(void)
 {
-	stack.emplace_back(CLVSubStack());
+	// 取っておいた（空の）階層があればそれを使う。VC6のvectorは空のvectorのコピーでも確保するので、作り直さない
+	if (Levels() >= stack.size()) {
+		stack.emplace_back(CLVSubStack());
+	}
 	depth++;
 }
 
@@ -82,8 +85,8 @@ void	CLocalVariable::AddDepth(void)
  */
 void	CLocalVariable::DelDepth(void)
 {
-	if (stack.size()) {
-		stack.erase(stack.end() - 1);
+	if (depth >= 0) {
+		stack[depth].substack.clear();
 		depth--;
 	}
 }
@@ -150,7 +153,7 @@ void	CLocalVariable::Make(const yaya::string_t &name, const yaya::string_t &deli
  */
 void	CLocalVariable::GetIndex(const yaya::char_t *name, int &id, int &dp)
 {
-	for(int i = static_cast<int>(stack.size() - 1); i >= 0; i--)
+	for(int i = depth; i >= 0; i--)
 		for(int j = static_cast<int>(stack[i].substack.size() - 1); j >= 0; j--)
 			if (stack[i].substack[j].name == name) {
 				if (stack[i].substack[j].IsErased()) {
@@ -172,7 +175,7 @@ void	CLocalVariable::GetIndex(const yaya::char_t *name, int &id, int &dp)
 
 void	CLocalVariable::GetIndex(const yaya::string_t &name, int &id, int &dp)
 {
-	for(int i = static_cast<int>(stack.size() - 1); i >= 0; i--)
+	for(int i = depth; i >= 0; i--)
 		for(int j = static_cast<int>(stack[i].substack.size() - 1); j >= 0; j--)
 			if (stack[i].substack[j].name == name) {
 				if (stack[i].substack[j].IsErased()) {
@@ -257,7 +260,7 @@ CValue*	CLocalVariable::GetValuePtr(const yaya::string_t &name)
  */
 int		CLocalVariable::GetNumber(int depth)
 {
-	if(depth < 0 || (size_t)depth >= stack.size()) {
+	if(depth < 0 || (size_t)depth >= Levels()) {
 		return 0;
 	}
 	return static_cast<int>(stack[depth].substack.size());
@@ -270,7 +273,7 @@ int		CLocalVariable::GetNumber(int depth)
  */
 CVariable	*CLocalVariable::GetPtr(size_t depth,size_t index)
 {
-	if (depth >= stack.size()) {
+	if (depth >= Levels()) {
 		return NULL;
 	}
 	if (index >= stack[depth].substack.size()) {
@@ -397,7 +400,7 @@ size_t	CLocalVariable::GetMacthedLongestNameLength(const yaya::string_t &name)
 {
 	size_t	max_len = 0;
 
-	for(yaya::native_signed i = stack.size() - 1; i >= 0; i--)
+	for(yaya::native_signed i = depth; i >= 0; i--)
 		for(yaya::native_signed j = stack[i].substack.size() - 1; j >= 0; j--) {
 			size_t	len = stack[i].substack[j].name.size();
 			if (!stack[i].substack[j].IsErased() &&

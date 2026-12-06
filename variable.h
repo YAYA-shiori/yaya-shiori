@@ -27,6 +27,7 @@
 
 #include <vector>
 #include <deque>
+#include <new>
 #include <map>
 #include <memory>
 
@@ -116,7 +117,13 @@ public:
 		}
 		return *m_value;
 	}
-	const CValue& call_watcher(CAyaVM& vm, CValue& save);
+	// watcherが無いときは値をそのまま返す（変数を読むたびに通るので、この判定は展開させる）
+	YAYA_FORCEINLINE const CValue& call_watcher(CAyaVM& vm, CValue& save) {
+		if (watcher.size())
+			return call_watcher_func(vm, save);
+		return value_const();
+	}
+	const CValue& call_watcher_func(CAyaVM& vm, CValue& save);
 	void call_destorier(CAyaVM& vm);
 	bool call_setter(CAyaVM& vm, const CValue& var_before, CValue& result);
 	void set_watcher(const yaya::string_t& _watcher){watcher=_watcher;}
@@ -137,9 +144,13 @@ public:
 class	CLocalVariable
 {
 protected:
+	// 階層ごとの変数。DelDepthは階層を捨てずに空にして取っておき（変数の領域ごと）、次のAddDepthで使い回す
+	// （{}に入るたびの確保をなくすため）。今使っている階層は 0～depth で、stackの大きさではない
 	std::vector<CLVSubStack> stack;
 	int	depth;
 	CAyaVM* pvm;
+
+	size_t	Levels(void) const { return static_cast<size_t>(depth + 1); }
 public:
 	CLocalVariable(CAyaVM&vm);
 	~CLocalVariable(void);
@@ -189,12 +200,70 @@ public:
 
 //----
 
+// グローバル変数の表。std::dequeと同じく、末尾に足しても既存の要素の参照が無効にならない
+// （実行権を譲って止まっているワーカースレッドが変数への参照を持ったまま、別のスレッドが変数を作れるようにするため）。
+// VC6のdeque::operator[]は要素が大きいと1ブロック1要素になり、変数を引くたびにブロックの計算が重いので、
+// 2の冪の個数ずつの固定長のブロックを並べ、添字のシフトとマスクだけで引く
+class	CVarTable
+{
+private:
+	enum { VT_SHIFT = 6, VT_BLOCK = 1 << VT_SHIFT, VT_MASK = VT_BLOCK - 1 };
+
+	std::vector<CVariable*>	m_blocks;
+	size_t					m_size;
+
+public:
+	CVarTable(void) : m_size(0) { }
+	CVarTable(const CVarTable &rhs) : m_size(0) { CopyFrom(rhs); }
+	CVarTable& operator=(const CVarTable &rhs) {
+		if (this != &rhs) {
+			clear();
+			CopyFrom(rhs);
+		}
+		return *this;
+	}
+	~CVarTable(void) { clear(); }
+
+	size_t size(void) const { return m_size; }
+
+	YAYA_FORCEINLINE CVariable& operator[](size_t i) {
+		return m_blocks[i >> VT_SHIFT][i & VT_MASK];
+	}
+	const CVariable& operator[](size_t i) const {
+		return m_blocks[i >> VT_SHIFT][i & VT_MASK];
+	}
+
+	void push_back(const CVariable &v) {
+		if ((m_size >> VT_SHIFT) == m_blocks.size()) {
+			m_blocks.push_back(static_cast<CVariable*>(::operator new(sizeof(CVariable) * VT_BLOCK)));
+		}
+		new (&m_blocks[m_size >> VT_SHIFT][m_size & VT_MASK]) CVariable(v);
+		++m_size;
+	}
+
+	void clear(void) {
+		while (m_size > 0) {
+			--m_size;
+			m_blocks[m_size >> VT_SHIFT][m_size & VT_MASK].~CVariable();
+		}
+		for (size_t b = 0; b < m_blocks.size(); ++b) {
+			::operator delete(m_blocks[b]);
+		}
+		m_blocks.clear();
+	}
+
+private:
+	void CopyFrom(const CVarTable &rhs) {
+		for (size_t i = 0; i < rhs.m_size; ++i) {
+			push_back(rhs[i]);
+		}
+	}
+};
+
 class	CGlobalVariable
 {
 protected:
-	// dequeは末尾に足しても既存の要素の参照が無効にならない。
-	// 実行権を譲って止まっているワーカースレッドが変数への参照を持ったまま、別のスレッドが変数を作れるようにするため
-	std::deque<CVariable> var;
+	CVarTable var;
 	yaya::indexmap varmap;
 
 private:
@@ -218,7 +287,7 @@ public:
 
 	yaya::string_t	GetName(size_t index) { return var[index].name; }
 	size_t		GetNumber(void) { return var.size(); }
-	CVariable	*GetPtr(size_t index) { return &(var[index]); }
+	YAYA_FORCEINLINE CVariable	*GetPtr(size_t index) { return &(var[index]); }
 	CVariable	*GetPtr(const yaya::string_t& name) {
 		int index= GetIndex(name);
 		if (index != -1)

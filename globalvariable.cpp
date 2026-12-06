@@ -75,7 +75,8 @@ size_t	CGlobalVariable::GetMacthedLongestNameLength(const yaya::string_t &name)
 {
 	size_t	max_len = 0;
 
-	for(std::deque<CVariable>::iterator it = var.begin(); it != var.end(); it++) {
+	for(size_t vi = 0; vi < var.size(); vi++) {
+		CVariable *it = &var[vi];
 		size_t	len = it->name.size();
 		if (!it->IsErased() && max_len < len && !name.compare(0,len,it->name,0,len))
 			max_len = len;
@@ -97,7 +98,8 @@ size_t	CGlobalVariable::GetMacthedLongestInCodeNameLength(const yaya::string_t &
 {
 	size_t	max_len = 0;
 
-	for(std::deque<CVariable>::iterator it = var.begin(); it != var.end(); it++) {
+	for(size_t vi = 0; vi < var.size(); vi++) {
+		CVariable *it = &var[vi];
 		size_t	len = it->name.size();
 		if (it->IsInCode() && max_len < len && !name.compare(0,len,it->name,0,len))
 			max_len = len;
