@@ -4752,6 +4752,17 @@ CValue	CSystemFunction::GETSECCOUNT(CSF_FUNCPARAM &p)
 
 	unsigned int asize = static_cast<unsigned int>(p.arg.array_size());
 
+	// 9個以上は、GETTIME の戻り値（9要素）をそのまま渡した書き方（GETSECCOUNT(GETTIME(...)) や、加工した配列）。
+	// Tc606-1 で 8番目が timezone になり、年内経過日数が秒のオフセットとして読まれて値がずれたので、
+	// 8番目以降は使わず、従来どおり7番目までをローカルタイムとして読む。timezone は 8個のときだけ有効
+	if ( asize >= 9 ) {
+		yaya::char_t	buf[64] = L"";
+		yaya::snprintf(buf, 63, L" : arguments %u, using the first 7", asize);
+		vm.logger().Error(E_W, 30, yaya::string_t(L"GETSECCOUNT") + buf, p.dicname, p.line);
+		SetError(30);
+		asize = 7;
+	}
+
 	// 8番目の引数はタイムゾーン
 	CTimeZone tz;
 	if ( asize >= 8 ) {
